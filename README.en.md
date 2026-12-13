@@ -64,6 +64,8 @@ DeskAvatar/
 │   └── wake_word_worker.py    # Offline wake-word worker
 ├── runtime/
 │   └── sherpa_tts_synth.py    # Sherpa-ONNX offline TTS synthesis helper
+├── integrations/
+│   └── maibot/                # MaiBot WebSocket bridge plugin (local.kokoro.desktop_pet_ws_bridge)
 ├── plugins/                   # Hot-reloadable frontend plugins
 ├── tools/vrc_to_pet/          # VRChat/Unity outfit-to-VRM/GLB conversion pipeline
 ├── docs/                      # Engineering & physics notes
@@ -97,7 +99,7 @@ dotnet build DeskAvatar.csproj -c Release
    - **Motions (optional)**: Place `.vrma` clips under `vrm/motions/{idle,touch_head,touch_body,touch_lower,greet,talk,special}/`.
    - **Live2D**: Place Live2D model folders under `assets/live2d-models/` and switch render mode in Settings.
 2. **Connect to MaiBot (Primary Use) or Standalone LLM**:
-   - **MaiBot External Plugin Mode (Recommended)**: Connect your MaiBot WebSocket bridge plugin to `ws://127.0.0.1:18393/ws` (supports LAN / Tailscale host & token auth; see [WS_PROTOCOL.md](WS_PROTOCOL.md)).
+   - **MaiBot External Plugin Mode (Recommended)**: Copy [integrations/maibot/local.kokoro.desktop_pet_ws_bridge/](integrations/maibot/local.kokoro.desktop_pet_ws_bridge/) into your MaiBot `plugins/` folder and configure `ws_url` / `auth_token` (see its [README.md](integrations/maibot/local.kokoro.desktop_pet_ws_bridge/README.md) and [WS_PROTOCOL.md](WS_PROTOCOL.md)).
    - **Standalone LLM Mode (Optional)**: Configure an OpenAI-compatible API Base URL, API key, and model in Settings to chat without MaiBot.
 3. **Custom Plugins (Optional)**:
    - Drop Python plugins following `pet-plugin-spec/1.0` into `plugins/` for automatic hot-reload. Local `config.json` files are gitignored by default.

@@ -1,0 +1,16 @@
+[plugin]
+enabled = true
+config_version = "1.0.0"
+
+[connection]
+# Same machine: ws://127.0.0.1:18393/ws
+# Cross-machine (LAN / Tailscale): ws://<Windows-IP>:18393/ws
+ws_url = "ws://127.0.0.1:18393/ws"
+auth_token = ""
+reconnect_interval_sec = 5.0
+
+[behavior]
+sync_brain_stage = true
+relay_internal_replies = true
+forward_touch_events = true
+touch_cooldown_sec = 15.0

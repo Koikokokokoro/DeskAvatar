@@ -12,6 +12,7 @@ pet_config.json
 plugins/kokoro.agy_quota/
 plugins/kokoro.magpie_quota/
 plugins/**/config.json
+integrations/**/config.toml
 *.bak
 *.bak-*
 *.log

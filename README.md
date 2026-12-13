@@ -64,6 +64,8 @@ DeskAvatar/
 │   └── wake_word_worker.py    # 离线唤醒 Worker
 ├── runtime/
 │   └── sherpa_tts_synth.py    # Sherpa-ONNX 离线 TTS 合成脚本
+├── integrations/
+│   └── maibot/                # MaiBot 端 WebSocket 桥接插件 (local.kokoro.desktop_pet_ws_bridge)
 ├── plugins/                   # 可热重载前端插件
 ├── tools/vrc_to_pet/          # VRChat/Unity 服装转 VRM/GLB 管线工具
 ├── docs/                      # 设计与调试笔记
@@ -97,7 +99,7 @@ dotnet build DeskAvatar.csproj -c Release
    - 动作包（可选）：将 `.vrma` 放入 `vrm/motions/{idle,touch_head,touch_body,touch_lower,greet,talk,special}/`。
    - Live2D 模型：放入 `assets/live2d-models/` 后在设置页切换渲染模式。
 2. **接入 MaiBot（主要用途）或独立 LLM**：
-   - **MaiBot 外挂模式（推荐）**：在 MaiBot 端挂载 WebSocket 桥接插件并连接到 `ws://127.0.0.1:18393/ws`（跨机 / Tailscale 可在设置中修改监听地址与 Token，协议详见 [WS_PROTOCOL.md](WS_PROTOCOL.md)）。
+   - **MaiBot 外挂模式（推荐）**：将 [integrations/maibot/local.kokoro.desktop_pet_ws_bridge/](integrations/maibot/local.kokoro.desktop_pet_ws_bridge/) 复制到 MaiBot 的 `plugins/` 目录，参考其 [README.md](integrations/maibot/local.kokoro.desktop_pet_ws_bridge/README.md) 配置 `ws_url` 与 `auth_token` 即可自动连接（协议详见 [WS_PROTOCOL.md](WS_PROTOCOL.md)）。
    - **独立 LLM 模式（可选）**：在设置页配置 OpenAI 兼容 API Base URL、Key 与模型名即可脱离 MaiBot 直接对话。
 3. **自定义插件扩展（可选）**：
    - 将符合 `pet-plugin-spec/1.0` 规范的 Python 插件放入 `plugins/` 目录即可自动热加载，敏感配置请写入 `config.json`（已默认加入 `.gitignore`）。
