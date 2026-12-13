@@ -1,5 +1,7 @@
 # DeskAvatar
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 > **中文** | [English](README.en.md)
 
 **专为 [MaiBot](https://github.com/MaiM-with-u/MaiBot) 打造的原生 Windows 透明桌面宠物外挂前端**（**.NET 8 WPF + WebView2**），面向多屏 / 竖屏桌面工作流。
@@ -107,3 +109,12 @@ dotnet build DeskAvatar.csproj -c Release
 - [WS_PROTOCOL.md](WS_PROTOCOL.md) — `maibot-pet-ws/1.0` 双向协议文档
 - [DEVLOG.md](DEVLOG.md) — 阶段开发日志与踩坑记录
 - [tools/vrc_to_pet/README.md](tools/vrc_to_pet/README.md) — VRC/Unity 模型与外挂服装转换指南
+
+---
+
+## 开源协议与第三方声明
+
+- 本项目原创源码采用 **[MIT License](LICENSE)** 开源。
+- **第三方组件**：
+  - `vrm/live2dcubismcore.min.js` 归 Live2D Inc. 所有，遵循 [Live2D Proprietary Software License Agreement](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html)（仅随软件分发使用，不适用 MIT 协议）。
+  - 渲染与语音生态使用了 Three.js、@pixiv/three-vrm、PixiJS、sherpa-onnx 等优秀开源项目，版权分别归其原作者所有。

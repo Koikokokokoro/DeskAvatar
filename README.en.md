@@ -1,5 +1,7 @@
 # DeskAvatar
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 > [中文](README.md) | **English**
 
 **A native Windows transparent desktop avatar plugin frontend built primarily for [MaiBot](https://github.com/MaiM-with-u/MaiBot)** (**\.NET 8 WPF + WebView2**), crafted for multi-monitor and vertical-display workflows.
@@ -107,3 +109,12 @@ dotnet build DeskAvatar.csproj -c Release
 - [WS_PROTOCOL.md](WS_PROTOCOL.md) — `maibot-pet-ws/1.0` bidirectional protocol spec
 - [DEVLOG.md](DEVLOG.md) — Milestone devlog & technical deep dives
 - [tools/vrc_to_pet/README.md](tools/vrc_to_pet/README.md) — VRChat/Unity avatar & outfit conversion guide
+
+---
+
+## License & Third-Party Notices
+
+- Original source code in this repository is licensed under the **[MIT License](LICENSE)**.
+- **Third-Party Components**:
+  - `vrm/live2dcubismcore.min.js` is proprietary software owned by Live2D Inc. and is subject to the [Live2D Proprietary Software License Agreement](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html) (not covered by the MIT License).
+  - Uses open-source libraries including Three.js, `@pixiv/three-vrm`, PixiJS, and `sherpa-onnx`, each governed by their respective licenses.
