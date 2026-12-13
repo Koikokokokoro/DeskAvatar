@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Standalone Live2D Stage</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: transparent !important;
+      font-family: 'Microsoft YaHei UI', 'Segoe UI', sans-serif;
+      user-select: none;
+    }
+    #l2d-canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
+      background: transparent !important;
+      opacity: 0;
+      transition: opacity 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    #l2d-speech-bubble {
+      position: fixed; left: 50%; top: 72px; transform: translateX(-50%);
+      width: max-content; max-width: 360px; min-width: 140px;
+      display: none; flex-direction: column; align-items: center;
+      z-index: 2147483644; pointer-events: none;
+      opacity: 1; transition: opacity 0.28s ease;
+    }
+    @keyframes bubblePopIn {
+      0% { opacity: 0; transform: translateY(24px) scale(0.88); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .pet-bubble-item {
+      box-sizing: border-box; width: fit-content; max-width: 360px; min-width: 120px;
+      padding: 12px 17px; margin-bottom: 8px;
+      border-radius: 16px; background: rgba(250,247,240,0.90);
+      border: 1.5px solid rgba(214,204,184,0.85); color: #3a342c;
+      font-size: 14.5px; line-height: 1.6; text-align: left;
+      box-shadow: 0 8px 26px rgba(60,50,35,0.16);
+      word-break: break-word; white-space: pre-wrap; overflow: hidden;
+      opacity: 1; transform: translateY(0) scale(1);
+      animation: bubblePopIn 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition:
+        opacity 0.42s ease,
+        transform 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+        max-height 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+        margin-bottom 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+        padding 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+        border-width 0.36s ease;
+    }
+    .pet-bubble-item.leaving {
+      animation: none;
+      opacity: 0; transform: translateY(-16px) scale(0.92);
+      max-height: 0 !important; margin-bottom: 0 !important;
+      padding-top: 0 !important; padding-bottom: 0 !important;
+      border-width: 0 !important; pointer-events: none;
+    }
+    .pet-bubble-item.thinking { text-align: center; color: #7c7265; letter-spacing: 1px; }
+    .pet-bubble-item.edit-placeholder,
+    #l2d-speech-bubble.editing-mode .pet-bubble-item { border-style: dashed; border-color: #6c8cff; }
+    .pet-bubble-item.edit-placeholder { text-align: center; }
+    #l2d-edit-box {
+      position: fixed; display: none;
+      border: 2px dashed #6C8CFF; background: rgba(108,140,255,0.08);
+      border-radius: 12px; z-index: 2147483645;
+      pointer-events: auto; cursor: move;
+      box-shadow: 0 0 0 1px rgba(255,255,255,0.18) inset;
+    }
+    #l2d-edit-tag {
+      position: absolute; top: -26px; left: 50%; transform: translateX(-50%);
+      background: rgba(19,22,31,0.92); color: #E6EAF2; font-size: 11px;
+      padding: 3px 10px; border-radius: 10px; white-space: nowrap;
+      border: 1px solid #6C8CFF; pointer-events: none;
+    }
+    .corner-dot {
+      position: absolute; width: 10px; height: 10px; border-radius: 50%;
+      background: #6C8CFF; border: 2px solid #fff; pointer-events: none;
+    }
+  </style>
+  <!-- Local Cubism 5 Core + PixiJS v7 + Cubism 5-capable PIXI Live2D Display (MultiplyColor/ScreenColor/Mask) -->
+  <script src="./live2dcubismcore.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pixi.js@7.4.2/dist/pixi.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pixi-live2d-display-lipsyncpatch/dist/cubism4.min.js"></script>
+</head>
+<body>
+  <canvas id="l2d-canvas"></canvas>
+  <div id="l2d-speech-bubble"></div>
+  <div id="l2d-edit-box">
+    <div id="l2d-edit-tag">框内拖动位置 · 拖动边缘/四角等比缩放</div>
+    <div class="corner-dot" style="top:-5px;left:-5px;"></div>
+    <div class="corner-dot" style="top:-5px;right:-5px;"></div>
+    <div class="corner-dot" style="bottom:-5px;left:-5px;"></div>
+    <div class="corner-dot" style="bottom:-5px;right:-5px;"></div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const modelUrl = params.get('model') || '';
+    const backendMode = params.get('backend') || 'ws_brain';
+
+    window.__petState = {
+      x: parseFloat(params.get('x') || '0'),
+      y: parseFloat(params.get('y') || '0'),
+      scale: parseFloat(params.get('scale') || '1.15'),
+      bubbleX: parseFloat(params.get('bx') || '-1'),
+      bubbleY: parseFloat(params.get('by') || '72'),
+      pure: true,
+      editing: false
+    };
+
+    // ---- PIXI Transparent Stage (1x DPR, 30fps cap) ----
+    const canvas = document.getElementById('l2d-canvas');
+    const app = new PIXI.Application({
+      view: canvas,
+      width: window.innerWidth,
+      height: window.innerHeight,
+      backgroundAlpha: 0,
+      antialias: true,
+      resolution: 1,
+      powerPreference: 'low-power'
+    });
+    app.ticker.maxFPS = 30;
+    if (window.PIXI?.live2d?.Live2DModel?.registerTicker) {
+      window.PIXI.live2d.Live2DModel.registerTicker(PIXI.Ticker);
+    }
+
+    let currentModel = null;
+    let baseScale = 0.45;
+    let mouthOpenValue = 0;
+
+    function applyL2DTransform() {
+      if (!currentModel) return;
+      const st = window.__petState;
+      const s = baseScale * st.scale;
+      currentModel.scale.set(s, s);
+      currentModel.x = window.innerWidth * 0.5 + st.x;
+      currentModel.y = window.innerHeight * 0.56 + st.y;
+      updateEditBox();
+    }
+    window.__applyPetTransform = applyL2DTransform;
+
+    function computeModelRect() {
+      if (!currentModel) return null;
+      const b = currentModel.getBounds();
+      if (!b || b.width <= 0 || b.height <= 0) return null;
+      return { left: b.x, top: b.y, width: Math.max(60, b.width), height: Math.max(80, b.height) };
+    }
+
+    function updateEditBox() {
+      const box = document.getElementById('l2d-edit-box');
+      const r = computeModelRect();
+      if (r) {
+        window.chrome?.webview?.postMessage({ type: 'modelRect', left: r.left, top: r.top, width: r.width, height: r.height });
+      }
+      if (!box) return;
+      if (!window.__petState.editing || !r) {
+        box.style.display = 'none';
+        return;
+      }
+      box.style.display = 'block';
+      box.style.left = r.left + 'px';
+      box.style.top = r.top + 'px';
+      box.style.width = r.width + 'px';
+      box.style.height = r.height + 'px';
+    }
+
+    // ---- Speech Bubble Queue (stacked chat-style bubbles + smooth upward shift + screen overflow cap!) ----
+    const bub = document.getElementById('l2d-speech-bubble');
+    const MAX_BUBBLES = 4;
+    const SCREEN_BOTTOM_MARGIN = 28;
+    const applyBubblePos = () => {
+      if (window.__petState.bubbleX >= 0) {
+        bub.style.left = window.__petState.bubbleX + 'px';
+        bub.style.transform = 'none';
+        bub.style.alignItems = 'flex-start';
+      } else {
+        bub.style.left = '50%';
+        bub.style.transform = 'translateX(-50%)';
+        bub.style.alignItems = 'center';
+      }
+      bub.style.top = window.__petState.bubbleY + 'px';
+    };
+    applyBubblePos();
+
+    const activeBubbles = [];
+    let thinkingTimer = null, typingQueue = [], isTyping = false, lastSegment = '';
+    let bubbleBusyWithReply = false;
+    const stopThinking = () => { if (thinkingTimer) { clearInterval(thinkingTimer); thinkingTimer = null; } };
+
+    const syncBubbleContainerVisibility = () => {
+      const hasLive = activeBubbles.some(b => !b.leaving);
+      if (!hasLive && !isTyping && typingQueue.length === 0 && !window.__petState.editing) {
+        bubbleBusyWithReply = false;
+        bub.style.opacity = '0';
+        setTimeout(() => {
+          if (activeBubbles.length === 0 && !isTyping && typingQueue.length === 0 && !window.__petState.editing) {
+            bub.style.display = 'none';
+          }
+        }, 300);
+      }
+    };
+
+    const dismissBubble = (entry, immediate = false) => {
+      if (!entry || entry.leaving) return;
+      entry.leaving = true;
+      if (entry.timer) { clearTimeout(entry.timer); entry.timer = null; }
+      const idx = activeBubbles.indexOf(entry);
+      if (idx >= 0) activeBubbles.splice(idx, 1);
+      if (entry.kind === 'thinking') stopThinking();
+      if (immediate) {
+        entry.el.remove();
+        syncBubbleContainerVisibility();
+        return;
+      }
+      entry.el.style.maxHeight = Math.max(entry.el.scrollHeight, entry.el.offsetHeight) + 'px';
+      void entry.el.offsetHeight;
+      entry.el.classList.add('leaving');
+      setTimeout(() => {
+        entry.el.remove();
+        syncBubbleContainerVisibility();
+      }, 480);
+    };
+
+    const dismissByKind = (kinds, immediate = false) => {
+      for (const b of activeBubbles.slice()) {
+        if (kinds.includes(b.kind)) dismissBubble(b, immediate);
+      }
+    };
+
+    const enforceBubbleLimits = () => {
+      while (activeBubbles.length > MAX_BUBBLES) {
+        dismissBubble(activeBubbles[0], false);
+      }
+      let guard = 0;
+      while (activeBubbles.length > 1 && guard++ < 8) {
+        const rect = bub.getBoundingClientRect();
+        if (rect.bottom <= window.innerHeight - SCREEN_BOTTOM_MARGIN) break;
+        dismissBubble(activeBubbles[0], false);
+      }
+    };
+
+    const scheduleBubbleExpire = (entry, ms = 6500) => {
+      if (!entry || entry.leaving) return;
+      if (entry.timer) clearTimeout(entry.timer);
+      entry.timer = setTimeout(() => {
+        if (entry.leaving) return;
+        if (window.__petState.editing) {
+          scheduleBubbleExpire(entry, 3000);
+          return;
+        }
+        dismissBubble(entry, false);
+      }, ms);
+    };
+
+    const createBubbleCard = (kind = 'text') => {
+      if (kind !== 'thinking' && kind !== 'edit') {
+        dismissByKind(['thinking', 'edit', 'startup'], true);
+      }
+      bub.style.display = 'flex';
+      bub.style.opacity = '1';
+      const el = document.createElement('div');
+      el.className = 'pet-bubble-item' + (kind === 'thinking' ? ' thinking' : (kind === 'edit' ? ' edit-placeholder' : ''));
+      bub.appendChild(el);
+      const entry = { el, timer: null, kind, leaving: false };
+      activeBubbles.push(entry);
+      requestAnimationFrame(() => {
+        if (!entry.leaving) el.classList.add('show');
+        enforceBubbleLimits();
+      });
+      enforceBubbleLimits();
+      return entry;
+    };
+
+    const pumpTypingQueue = () => {
+      if (isTyping || typingQueue.length === 0) return;
+      isTyping = true;
+      const item = typingQueue.shift();
+      const text = item.text;
+      const entry = createBubbleCard(item.kind || 'text');
+      if (item.zone) entry.zone = item.zone;
+      const p = document.createElement('p');
+      p.style.cssText = 'margin:0;text-align:left;white-space:pre-wrap;';
+      entry.el.appendChild(p);
+      let idx = 0;
+      const step = () => {
+        if (entry.leaving) {
+          isTyping = false;
+          if (typingQueue.length > 0) pumpTypingQueue();
+          return;
+        }
+        if (idx < text.length) {
+          p.textContent += text[idx++];
+          if (idx % 10 === 0 || text[idx - 1] === '\n') enforceBubbleLimits();
+          setTimeout(step, 26);
+        } else {
+          enforceBubbleLimits();
+          scheduleBubbleExpire(entry, item.ttlMs || 6500);
+          isTyping = false;
+          if (typingQueue.length > 0) pumpTypingQueue();
+        }
+      };
+      step();
+    };
+
+    window.__resetSpeechBubble = () => {
+      lastSegment = '';
+      stopThinking();
+      dismissByKind(['thinking', 'edit'], true);
+      bubbleBusyWithReply = true;
+      const entry = createBubbleCard('thinking');
+      const p = document.createElement('p');
+      p.id = 'l2d-thinking-line';
+      p.style.cssText = 'margin:0;text-align:center;';
+      p.textContent = '思考中.';
+      entry.el.appendChild(p);
+      let dots = 1;
+      thinkingTimer = setInterval(() => {
+        dots = (dots % 3) + 1;
+        const el = document.getElementById('l2d-thinking-line');
+        if (el) el.textContent = '思考中' + '.'.repeat(dots);
+        else stopThinking();
+      }, 420);
+      scheduleBubbleExpire(entry, 90000);
+    };
+
+    window.__appendSpeechBubble = (rawText) => {
+      const clean = String(rawText || '').replace(/\[[^\]]+\]/g, '').trim();
+      if (!clean || clean === lastSegment) return;
+      bubbleBusyWithReply = true;
+      lastSegment = clean;
+      stopThinking();
+      const kind = clean.includes('已上线') ? 'startup' : 'text';
+      typingQueue.push({ text: clean, kind, ttlMs: 6500 });
+      pumpTypingQueue();
+    };
+
+    window.__showSpeechBubble = (rawText) => {
+      const clean = String(rawText || '').replace(/\[[^\]]+\]/g, '').trim();
+      if (!clean) return;
+      lastSegment = '';
+      stopThinking();
+      const kind = clean.includes('已上线') ? 'startup' : 'text';
+      if (kind !== 'startup') bubbleBusyWithReply = true;
+      typingQueue.push({ text: clean, kind, ttlMs: 6500 });
+      pumpTypingQueue();
+    };
+
+    const recentPokeBubbles = new Map();
+    window.__showPokeBubble = (rawText, fromLocalTouch = false, touchZone = '') => {
+      if (activeBubbles.some(b => b.kind === 'thinking')) return false;
+      const clean = String(rawText || '').replace(/\[[^\]]+\]/g, '').trim();
+      if (!clean) return false;
+      const now = Date.now();
+      if (!fromLocalTouch) {
+        const prevAt = recentPokeBubbles.get(clean) || 0;
+        if (now - prevAt < 4500) return false;
+      } else {
+        if (touchZone) {
+          const existing = activeBubbles.find(b => !b.leaving && b.zone === touchZone);
+          if (existing) {
+            scheduleBubbleExpire(existing, 5500);
+            return false;
+          }
+          if (typingQueue.some(q => q.zone === touchZone)) return false;
+        }
+        recentPokeBubbles.set(clean, now);
+      }
+      stopThinking();
+      typingQueue.push({ text: clean, kind: 'poke', zone: touchZone || '', ttlMs: 5500 });
+      pumpTypingQueue();
+      return true;
+    };
+
+    // ---- Poke Particles & Reactions ----
+    function spawnPokeParticles(zone, x, y) {
+      const sets = {
+        head: { syms: ['♥', '✦', '✿', '♡'], colors: ['#ff8fab', '#ffb3c6', '#ffd166', '#ff758f'] },
+        body: { syms: ['✦', '✧', '·', '⋆'], colors: ['#86a2ff', '#a5b4fc', '#fde68a', '#f9a8d4'] },
+        lower: { syms: ['💢', '✦', '×'], colors: ['#f87171', '#fb923c', '#facc15'] }
+      };
+      const cfg = sets[zone] || sets.body;
+      const count = zone === 'lower' ? 7 : 10;
+      for (let i = 0; i < count; i++) {
+        const el = document.createElement('span');
+        el.textContent = cfg.syms[i % cfg.syms.length];
+        const color = cfg.colors[i % cfg.colors.length];
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+        const dist = 28 + Math.random() * 44;
+        const dx = Math.cos(angle) * dist;
+        const dy = Math.sin(angle) * dist - (zone === 'head' ? 28 : 10);
+        const size = 16 + Math.random() * 10;
+        el.style.cssText = `position:fixed;left:${x}px;top:${y}px;z-index:2147483646;pointer-events:none;user-select:none;color:${color};font-size:${size}px;font-weight:bold;text-shadow:0 0 10px ${color};`;
+        document.body.appendChild(el);
+        const rot = ((Math.random() - 0.5) * 60).toFixed(0);
+        el.animate([
+          { transform: 'translate(-50%,-50%) scale(0.4) rotate(0deg)', opacity: 1 },
+          { transform: `translate(calc(-50% + ${(dx * 0.65).toFixed(1)}px), calc(-50% + ${(dy * 0.65).toFixed(1)}px)) scale(1.25) rotate(${rot}deg)`, opacity: 0.95, offset: 0.45 },
+          { transform: `translate(calc(-50% + ${dx.toFixed(1)}px), calc(-50% + ${dy.toFixed(1)}px)) scale(0.85) rotate(${rot}deg)`, opacity: 0 }
+        ], { duration: 780, easing: 'cubic-bezier(0.16,1,0.3,1)', fill: 'forwards' });
+        setTimeout(() => el.remove(), 820);
+      }
+    }
+
+    function setL2DExpression(name) {
+      if (!currentModel) return;
+      const s = String(name || 'neutral').trim().toLowerCase();
+      const alias = s === 'happy' ? 'joy' : (s === 'angry' ? 'anger' : (s === 'sad' ? 'sadness' : (s === 'surprised' ? 'surprise' : (s === 'relaxed' ? 'smirk' : s))));
+      try { currentModel.expression(alias); } catch {}
+    }
+
+    let lastPokeReactionAt = 0;
+    let lastPokeZone = '';
+    let pokeEmoTimer = null;
+    window.__onPoke = (zone, x, y) => {
+      if (typeof x === 'number' && typeof y === 'number') spawnPokeParticles(zone, x, y);
+      const now = Date.now();
+      const cooldown = (zone === lastPokeZone) ? 1100 : 450;
+      if (now - lastPokeReactionAt < cooldown) return;
+      lastPokeReactionAt = now;
+      lastPokeZone = zone;
+      const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+      let pokeLine = '';
+      if (zone === 'head') {
+        setL2DExpression('joy');
+        try { currentModel?.motion('TapBody'); } catch {}
+        pokeLine = pick(['诶嘿~ 摸头会变笨的啦！', '嗯嗯，好舒服~', '再摸一下也可以哦~']);
+      } else if (zone === 'lower') {
+        setL2DExpression('anger');
+        try { currentModel?.motion('TapBody'); } catch {}
+        pokeLine = pick(['喂！乱戳哪里呢！', '哼，不理你了！']);
+      } else {
+        setL2DExpression('surprise');
+        try { currentModel?.motion('TapBody'); } catch {}
+        pokeLine = pick(['呀！干嘛突然戳我啦！', '别戳啦，痒死了~', '喂，专心干活啦！']);
+      }
+      if (pokeLine) {
+        const shown = window.__showPokeBubble?.(pokeLine, true, 'poke_' + zone);
+        if (shown && !isPlayingAudio) {
+          window.chrome?.webview?.postMessage({ type: 'pokeSpeak', text: pokeLine });
+        }
+      }
+      if (pokeEmoTimer) clearTimeout(pokeEmoTimer);
+      pokeEmoTimer = setTimeout(() => { if (!isPlayingAudio) setL2DExpression('neutral'); }, 3200);
+    };
+
+    window.__l2dMgr = {
+      onDrag(nx, ny) {
+        if (!currentModel) return;
+        const r = computeModelRect();
+        if (!r) return;
+        const fx = r.left + r.width * 0.5 + nx * r.width * 0.65;
+        const fy = r.top + r.height * 0.16 - ny * r.height * 0.45;
+        try { currentModel.focus(fx, fy); } catch {}
+      }
+    };
+
+    // ---- Edit Mode (Box + Bubble drag, zero stale bubble residue) ----
+    let bubWasHiddenBeforeEdit = false;
+    window.__setEditMode = (editing) => {
+      window.__petState.editing = editing;
+      updateEditBox();
+      if (editing) {
+        bubWasHiddenBeforeEdit = (activeBubbles.length === 0);
+        bub.classList.add('editing-mode');
+        if (bubWasHiddenBeforeEdit) {
+          const entry = createBubbleCard('edit');
+          entry.el.textContent = '语言气泡位置（按住拖动）';
+        }
+        bub.style.display = 'flex'; bub.style.opacity = '1';
+        bub.style.pointerEvents = 'auto'; bub.style.cursor = 'move';
+      } else {
+        bub.classList.remove('editing-mode');
+        bub.style.pointerEvents = 'none'; bub.style.cursor = 'default';
+        dismissByKind(['edit'], true);
+        if (bubWasHiddenBeforeEdit && activeBubbles.length === 0) {
+          bub.style.opacity = '0';
+          bub.style.display = 'none';
+          bubbleBusyWithReply = false;
+        } else {
+          for (const b of activeBubbles) scheduleBubbleExpire(b, 6500);
+        }
+      }
+    };
+
+    const boxEl = document.getElementById('l2d-edit-box');
+    let dragMode = null, startX = 0, startY = 0, origX = 0, origY = 0, origScale = 1, origCx = 0, origCy = 0, origDist = 1;
+    const getHitMode = (e) => {
+      const r = boxEl.getBoundingClientRect();
+      const pad = 16;
+      const nearL = e.clientX - r.left < pad, nearR = r.right - e.clientX < pad;
+      const nearT = e.clientY - r.top < pad, nearB = r.bottom - e.clientY < pad;
+      if ((nearL && nearT) || (nearR && nearB)) return { m: 'scale', c: 'nwse-resize' };
+      if ((nearR && nearT) || (nearL && nearB)) return { m: 'scale', c: 'nesw-resize' };
+      if (nearL || nearR) return { m: 'scale', c: 'ew-resize' };
+      if (nearT || nearB) return { m: 'scale', c: 'ns-resize' };
+      return { m: 'move', c: 'move' };
+    };
+    boxEl.addEventListener('pointermove', (e) => { if (!dragMode) boxEl.style.cursor = getHitMode(e).c; });
+    boxEl.addEventListener('pointerdown', (e) => {
+      if (!window.__petState.editing || e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      boxEl.setPointerCapture(e.pointerId);
+      dragMode = getHitMode(e).m;
+      startX = e.clientX; startY = e.clientY;
+      origX = window.__petState.x; origY = window.__petState.y; origScale = window.__petState.scale;
+      const r = boxEl.getBoundingClientRect();
+      origCx = (r.left + r.right) / 2; origCy = (r.top + r.bottom) / 2;
+      origDist = Math.max(40, Math.hypot(e.clientX - origCx, e.clientY - origCy));
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragMode) return;
+      if (dragMode === 'move') {
+        window.__petState.x = origX + (e.clientX - startX);
+        window.__petState.y = origY + (e.clientY - startY);
+      } else {
+        const curDist = Math.max(40, Math.hypot(e.clientX - origCx, e.clientY - origCy));
+        window.__petState.scale = Math.max(0.35, Math.min(3.5, origScale * (curDist / origDist)));
+      }
+      applyL2DTransform();
+    });
+    const endEdit = () => {
+      if (!dragMode) return;
+      dragMode = null;
+      window.chrome?.webview?.postMessage({ type: 'transform', x: window.__petState.x, y: window.__petState.y, scale: window.__petState.scale });
+    };
+    window.addEventListener('pointerup', endEdit);
+    window.addEventListener('pointercancel', endEdit);
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && window.__petState.editing) window.chrome?.webview?.postMessage({ type: 'exitEdit' }); });
+
+    let bDrag = false, bSX = 0, bSY = 0, bOX = 0, bOY = 0;
+    bub.addEventListener('pointerdown', (e) => {
+      if (!window.__petState.editing || e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      bub.setPointerCapture(e.pointerId);
+      const rect = bub.getBoundingClientRect();
+      bDrag = true; bSX = e.clientX; bSY = e.clientY; bOX = rect.left; bOY = rect.top;
+      window.__petState.bubbleX = bOX; window.__petState.bubbleY = bOY;
+      applyBubblePos();
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!bDrag) return;
+      window.__petState.bubbleX = Math.max(8, Math.min(window.innerWidth - bub.offsetWidth - 8, bOX + (e.clientX - bSX)));
+      window.__petState.bubbleY = Math.max(8, Math.min(window.innerHeight - bub.offsetHeight - 8, bOY + (e.clientY - bSY)));
+      applyBubblePos();
+    });
+    const endB = () => {
+      if (!bDrag) return;
+      bDrag = false;
+      window.chrome?.webview?.postMessage({ type: 'bubblePos', x: window.__petState.bubbleX, y: window.__petState.bubbleY });
+    };
+    window.addEventListener('pointerup', endB);
+    window.addEventListener('pointercancel', endB);
+
+    // ---- Audio Queue + Live2D Mouth Lip-Sync ----
+    const audioQueue = [];
+    let isPlayingAudio = false;
+    let audioCtx = null;
+
+    app.ticker.add(() => {
+      if (currentModel && currentModel.internalModel && currentModel.internalModel.coreModel) {
+        try {
+          currentModel.internalModel.coreModel.setParameterValueById('ParamMouthOpenY', mouthOpenValue);
+        } catch {}
+      }
+    });
+
+    async function playNextAudio() {
+      if (isPlayingAudio || audioQueue.length === 0) return;
+      isPlayingAudio = true;
+      const item = audioQueue.shift();
+
+      if (item.expression) setL2DExpression(item.expression);
+
+      if (item.audioBase64 || item.audioUrl) {
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          let rawBuf;
+          if (item.audioBase64) {
+            const bin = atob(item.audioBase64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            rawBuf = bytes.buffer;
+          } else {
+            rawBuf = await (await fetch(item.audioUrl)).arrayBuffer();
+          }
+          const buf = await audioCtx.decodeAudioData(rawBuf.slice(0));
+          const src = audioCtx.createBufferSource();
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          src.buffer = buf;
+          src.connect(analyser);
+          analyser.connect(audioCtx.destination);
+          const timeArr = new Uint8Array(analyser.frequencyBinCount);
+
+          let lipAnim = true;
+          const updateLip = () => {
+            if (!lipAnim) { mouthOpenValue = 0; return; }
+            analyser.getByteTimeDomainData(timeArr);
+            let sum = 0;
+            for (let i = 0; i < timeArr.length; i++) {
+              const v = (timeArr[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / timeArr.length);
+            mouthOpenValue = rms < 0.018 ? 0 : Math.min(1.0, Math.pow(rms * 3.8, 0.85));
+            requestAnimationFrame(updateLip);
+          };
+
+          await new Promise((resolve) => {
+            src.onended = () => { lipAnim = false; mouthOpenValue = 0; resolve(); };
+            if (item.text) {
+              if (item.isPoke) window.__showPokeBubble?.(String(item.text));
+              else if (item.textMode === 'append') window.__appendSpeechBubble?.(String(item.text));
+              else window.__showSpeechBubble?.(String(item.text));
+            }
+            src.start(0);
+            updateLip();
+          });
+        } catch {
+          mouthOpenValue = 0;
+          if (item.text) {
+            if (item.isPoke) window.__showPokeBubble?.(String(item.text));
+            else window.__showSpeechBubble?.(String(item.text));
+          }
+        }
+      }
+      isPlayingAudio = false;
+      if (audioQueue.length > 0) playNextAudio();
+      else setTimeout(() => { if (!isPlayingAudio) setL2DExpression('neutral'); }, 2500);
+    }
+
+    // ---- Unified Lightweight WebSocket Protocol Receiver (maibot-pet-ws/1.0) ----
+    let protoEmoTimer = null;
+    window.__petProto = {
+      handle(msg) {
+        if (!msg || !msg.type) return;
+        const t = String(msg.type).toLowerCase();
+        if (t === 'text' || t === 'cmd.screen.display') {
+          const mode = String(msg.mode || 'show').toLowerCase();
+          const txt = msg.text || '';
+          if (mode === 'clear') { bub.style.opacity = '0'; bubbleBusyWithReply = false; }
+          else if (mode === 'thinking') window.__resetSpeechBubble?.();
+          else if (mode === 'append') window.__appendSpeechBubble?.(String(txt));
+          else if (txt) {
+            if (msg.is_poke) window.__showPokeBubble?.(String(txt));
+            else window.__showSpeechBubble?.(String(txt));
+          }
+          if (msg.expression) {
+            setL2DExpression(msg.expression);
+            const dur = Number(msg.duration || msg.duration_sec || 0);
+            if (dur > 0) {
+              if (protoEmoTimer) clearTimeout(protoEmoTimer);
+              protoEmoTimer = setTimeout(() => { if (!isPlayingAudio) setL2DExpression('neutral'); }, dur * 1000);
+            }
+          }
+        } else if (t === 'state.brain_stage') {
+          const st = String(msg.stage || '').toLowerCase();
+          if (st.includes('planner') || st.includes('工具') || st.includes('think')) {
+            if (!bubbleBusyWithReply && !isTyping && !isPlayingAudio) window.__resetSpeechBubble?.();
+          } else if (st.includes('空闲') || st.includes('idle') || st.includes('等待')) {
+            if (!isPlayingAudio && document.getElementById('l2d-thinking-line')) {
+              bubbleBusyWithReply = false;
+              bub.style.opacity = '0';
+            }
+          }
+        } else if (t === 'expression' || t === 'cmd.expression') {
+          setL2DExpression(msg.name ?? msg.expression ?? 'neutral');
+          const dur = Number(msg.duration || msg.duration_sec || 0);
+          if (protoEmoTimer) clearTimeout(protoEmoTimer);
+          if (dur > 0) protoEmoTimer = setTimeout(() => { if (!isPlayingAudio) setL2DExpression('neutral'); }, dur * 1000);
+        } else if (t === 'motion' || t === 'cmd.motion') {
+          const grp = String(msg.group || msg.name || msg.motion || 'TapBody');
+          try {
+            if (typeof msg.index === 'number') currentModel?.motion(grp, msg.index);
+            else currentModel?.motion(grp);
+          } catch {}
+        } else if (t === 'audio' || t === 'cmd.speak' || t === 'cmd.speaker.speak') {
+          const mode = String(msg.stream_mode || msg.mode || 'show').toLowerCase();
+          const b64 = msg.data || msg.audio_base64 || msg.audio || '';
+          const url = msg.url || msg.audio_url || '';
+          if (b64 || url) {
+            audioQueue.push({
+              audioBase64: b64,
+              audioUrl: url,
+              text: msg.text ? String(msg.text) : '',
+              textMode: mode,
+              isPoke: Boolean(msg.is_poke),
+              expression: msg.expression || null
+            });
+            playNextAudio();
+          } else {
+            if (msg.text) {
+              if (msg.is_poke) window.__showPokeBubble?.(String(msg.text));
+              else window.__showSpeechBubble?.(String(msg.text));
+            }
+            if (msg.expression) setL2DExpression(msg.expression);
+          }
+        }
+      }
+    };
+
+    // ---- Load Live2D Model ----
+    async function loadLive2D(url) {
+      if (!url) {
+        window.__showSpeechBubble?.('未找到 Live2D 模型配置！');
+        return;
+      }
+      try {
+        const model = await PIXI.live2d.Live2DModel.from(url, { autoInteract: false });
+        if (currentModel) {
+          app.stage.removeChild(currentModel);
+          currentModel.destroy();
+        }
+        currentModel = model;
+        model.anchor.set(0.5, 0.5);
+        // Auto-fit model neatly to screen height
+        const fitH = (window.innerHeight * 0.78) / Math.max(100, model.height);
+        baseScale = fitH;
+        app.stage.addChild(model);
+        applyL2DTransform();
+        requestAnimationFrame(() => { canvas.style.opacity = '1'; });
+        window.__showSpeechBubble?.('Live2D 已上线~ 按 Alt+Q 跟我聊天吧！');
+      } catch (err) {
+        canvas.style.opacity = '1';
+        window.__showSpeechBubble?.('Live2D 加载失败：' + (err?.message || err));
+      }
+    }
+
+    window.addEventListener('resize', () => {
+      app.renderer.resize(window.innerWidth, window.innerHeight);
+      applyL2DTransform();
+    });
+
+    loadLive2D(modelUrl);
+  </script>
+</body>
+</html>

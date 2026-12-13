@@ -1,0 +1,51 @@
+<Window x:Class="DeskAvatar.HudWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Hiyori HUD"
+        SizeToContent="WidthAndHeight"
+        WindowStartupLocation="Manual"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize">
+
+    <Border x:Name="PillBorder"
+            Background="#CC13161F" BorderBrush="#666C8CFF" BorderThickness="1"
+            CornerRadius="14" Padding="6,3" Opacity="0.45"
+            MouseEnter="Pill_MouseEnter" MouseLeave="Pill_MouseLeave">
+        <StackPanel Orientation="Horizontal">
+            <Button x:Name="EditBtn" Content="✏️ 编辑" Click="Edit_Click"
+                    Background="Transparent" Foreground="#E6EAF2" BorderThickness="0"
+                    Padding="6,3" FontSize="12" Cursor="Hand" ToolTip="进入/退出编辑模式（方框内拖动、边缘等比缩放）"/>
+            <Button x:Name="PinBtn" Content="📌 置顶" Click="Pin_Click"
+                    Background="Transparent" Foreground="#E6EAF2" BorderThickness="0"
+                    Padding="6,3" FontSize="12" Cursor="Hand" ToolTip="切换窗口置顶"/>
+            <Button Content="💬" Click="Chat_Click"
+                    Background="Transparent" Foreground="#E6EAF2" BorderThickness="0"
+                    Padding="6,3" FontSize="12" Cursor="Hand" ToolTip="打开/收起悬浮对话框"/>
+            <Button x:Name="MicBtn" Click="Mic_Click"
+                    Background="Transparent" Foreground="#8D96AD" BorderThickness="0"
+                    Padding="6,3" FontSize="12" Cursor="Hand" ToolTip="麦克风已静音（点击开启）">
+                <Grid Width="18" Height="18">
+                    <TextBlock Text="🎤" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Line x:Name="MicSlash" X1="2" Y1="2" X2="16" Y2="16"
+                          Stroke="#F87171" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                </Grid>
+            </Button>
+            <Button x:Name="MuteBtn" Click="Mute_Click"
+                    Background="Transparent" Foreground="#E6EAF2" BorderThickness="0"
+                    Padding="6,3" FontSize="12" Cursor="Hand" ToolTip="语音播报已开启（点击静音并停止请求 TTS）">
+                <Grid Width="18" Height="18">
+                    <TextBlock Text="🔊" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Line x:Name="MuteSlash" X1="2" Y1="2" X2="16" Y2="16" Visibility="Collapsed"
+                          Stroke="#F87171" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                </Grid>
+            </Button>
+            <Button Content="⚙️" Click="Settings_Click"
+                    Background="Transparent" Foreground="#E6EAF2" BorderThickness="0"
+                    Padding="6,3" FontSize="12" Cursor="Hand" ToolTip="打开设置"/>
+        </StackPanel>
+    </Border>
+</Window>

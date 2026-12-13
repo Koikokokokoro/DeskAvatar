@@ -1,0 +1,23 @@
+<Window x:Class="DeskAvatar.BubbleWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="语言气泡"
+        Width="360" Height="110"
+        WindowStartupLocation="Manual"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize">
+
+    <Border Background="#DCFBF7EF" BorderBrush="#CCD6CCB8" BorderThickness="1.5"
+            CornerRadius="16" Padding="14,10"
+            Cursor="Hand" MouseLeftButtonDown="Bubble_MouseDown">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <TextBlock x:Name="BubbleText" Text="日和已上线~"
+                       Foreground="#2E2924" FontSize="13.5" FontWeight="Medium"
+                       TextWrapping="Wrap" LineHeight="21"/>
+        </ScrollViewer>
+    </Border>
+</Window>

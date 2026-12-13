@@ -1,0 +1,36 @@
+# .NET / Visual Studio / Rider build artifacts
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Local user settings, personal plugins & secrets
+pet_config.json
+plugins/kokoro.agy_quota/
+plugins/kokoro.magpie_quota/
+plugins/**/config.json
+*.bak
+*.bak-*
+*.log
+
+# Python caches & local virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+runtime/.venv/
+
+# Large local models, voices, outfits & runtime caches (keep repo lightweight)
+runtime/models/
+runtime/sherpa_tts/
+runtime/tts_cache/
+assets/live2d-models/
+vrm/outfits/
+vrm/motions/
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db
+desktop.ini

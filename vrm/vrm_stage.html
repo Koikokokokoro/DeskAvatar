@@ -1,0 +1,4158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>VRM 3D Stage (Project AIRI Style)</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent !important;
+      user-select: none;
+    }
+    #vrm-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      background: transparent !important;
+      opacity: 0;
+      transition: opacity 0.48s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .pet-bubble-item.status {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 13.5px;
+      color: #4a4035;
+      padding: 9px 15px;
+    }
+    .pet-bubble-item.status .loader-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: #e07a5f;
+      animation: loaderPulse 1.1s ease-in-out infinite;
+      transition: background 0.25s ease;
+    }
+    .pet-bubble-item.status.done .loader-dot {
+      animation: none;
+      background: #16a34a;
+      opacity: 0.85;
+    }
+    @keyframes loaderPulse {
+      0%, 100% { transform: scale(0.75); opacity: 0.45; }
+      50% { transform: scale(1.18); opacity: 1; }
+    }
+    #l2d-speech-bubble {
+      position: fixed;
+      top: 72px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: max-content;
+      max-width: 420px;
+      min-width: 160px;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      z-index: 2147483645;
+      pointer-events: none;
+      opacity: 1;
+      transition: opacity 0.25s ease;
+    }
+    @keyframes bubblePopIn {
+      0% {
+        opacity: 0;
+        transform: translateY(24px) scale(0.88);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+    .pet-bubble-item {
+      box-sizing: border-box;
+      width: fit-content;
+      max-width: 420px;
+      min-width: 120px;
+      padding: 11px 17px;
+      margin-bottom: 8px;
+      border-radius: 18px;
+      background: rgba(251, 247, 239, 0.90);
+      border: 1.5px solid rgba(214, 204, 184, 0.85);
+      color: #2e2924;
+      font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-size: 15px;
+      font-weight: 500;
+      line-height: 1.55;
+      text-align: left;
+      box-shadow: 0 6px 20px rgba(59, 51, 40, 0.16);
+      word-break: break-word;
+      white-space: pre-wrap;
+      overflow: hidden;
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      animation: bubblePopIn 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition:
+        opacity 0.42s ease,
+        transform 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+        max-height 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+        margin-bottom 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+        padding 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+        border-width 0.36s ease;
+    }
+    .pet-bubble-item.leaving {
+      animation: none;
+      opacity: 0;
+      transform: translateY(-16px) scale(0.92);
+      max-height: 0 !important;
+      margin-bottom: 0 !important;
+      padding-top: 0 !important;
+      padding-bottom: 0 !important;
+      border-width: 0 !important;
+      pointer-events: none;
+    }
+    .pet-bubble-item.thinking {
+      text-align: center;
+      color: #7c7265;
+      letter-spacing: 1px;
+    }
+    .pet-bubble-item.edit-placeholder,
+    #l2d-speech-bubble.editing-mode .pet-bubble-item {
+      border-style: dashed;
+      border-color: #6c8cff;
+    }
+    .pet-bubble-item.edit-placeholder {
+      text-align: center;
+    }
+    #l2d-edit-box {
+      position: fixed;
+      z-index: 2147483640;
+      display: none;
+      border: 2px dashed #6c8cff;
+      background: rgba(108, 140, 255, 0.08);
+      border-radius: 8px;
+      box-sizing: border-box;
+      cursor: move;
+    }
+    #l2d-edit-tag {
+      position: absolute;
+      top: -26px;
+      left: 50%;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      background: rgba(19, 22, 31, 0.88);
+      color: #e6eaf2;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 8px;
+      border: 1px solid #6c8cff;
+      pointer-events: none;
+      font-family: "Segoe UI", sans-serif;
+    }
+    .corner-dot {
+      position: absolute;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #6c8cff;
+      border: 2px solid #fff;
+      pointer-events: none;
+    }
+  </style>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+      "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.1.5/lib/three-vrm.module.min.js",
+      "@pixiv/three-vrm-animation": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm-animation@3.1.5/lib/three-vrm-animation.module.min.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="vrm-canvas"></canvas>
+  <div id="l2d-speech-bubble"></div>
+  <div id="l2d-edit-box">
+    <div id="l2d-edit-tag">框内拖动位置 · 拖动边缘/四角等比缩放</div>
+    <div class="corner-dot" style="top:-5px;left:-5px;"></div>
+    <div class="corner-dot" style="top:-5px;right:-5px;"></div>
+    <div class="corner-dot" style="bottom:-5px;left:-5px;"></div>
+    <div class="corner-dot" style="bottom:-5px;right:-5px;"></div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+    import { VRMAnimationLoaderPlugin, VRMLookAtQuaternionProxy, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
+
+    const params = new URLSearchParams(location.search);
+    const vrmUrl = params.get('model') || '';
+    const backendMode = params.get('backend') || 'ws_brain';
+    const extraMotionsParam = params.get('motions') || '';
+    const extraMotionEntries = extraMotionsParam
+      ? extraMotionsParam.split('|').map(s => s.trim()).filter(Boolean).map(raw => {
+          const sep = raw.indexOf('::');
+          if (sep > 0) return { category: raw.slice(0, sep).toLowerCase(), relPath: raw.slice(sep + 2) };
+          return { category: 'special', relPath: raw };
+        })
+      : [];
+
+    window.__petState = {
+      x: parseFloat(params.get('x') || '0'),
+      y: parseFloat(params.get('y') || '0'),
+      scale: parseFloat(params.get('scale') || '1.0'),
+      bubbleX: parseFloat(params.get('bx') || '-1'),
+      bubbleY: parseFloat(params.get('by') || '72'),
+      pure: true,
+      editing: false
+    };
+
+    // ---- Three.js Transparent Scene (Memory & GPU Optimized) ----
+    const canvas = document.getElementById('vrm-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power', preserveDrawingBuffer: false });
+    // Cap pixelRatio to 1.0 (native logical pixels) — cuts GPU fill-rate & framebuffer RAM by 2x-4x!
+    renderer.setPixelRatio(1);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(28, window.innerWidth / window.innerHeight, 0.1, 20);
+    camera.position.set(0, 1.05, 3.2);
+    camera.lookAt(0, 0.92, 0);
+
+    // Anime studio 3-point + hemisphere lighting (calibrated for Three.js r155+ physical light units)
+    const keyLight = new THREE.DirectionalLight(0xfffaf4, 2.6);
+    keyLight.position.set(1.2, 2.0, 2.8);
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xeef4ff, 1.05);
+    fillLight.position.set(-1.8, 1.2, 2.2);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xffffff, 0.85);
+    rimLight.position.set(0.0, 2.4, -2.2);
+    scene.add(rimLight);
+
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xffedf5, 1.35);
+    hemiLight.position.set(0, 4, 0);
+    scene.add(hemiLight);
+
+    const ambLight = new THREE.AmbientLight(0xffffff, 0.65);
+    scene.add(ambLight);
+
+    const modelRoot = new THREE.Group();
+    scene.add(modelRoot);
+
+    const lookAtTarget = new THREE.Object3D();
+    lookAtTarget.position.set(0, 1.3, 2.2);
+    scene.add(lookAtTarget);
+
+    let currentVrm = null;
+    let mixer = null;
+    let idleAction = null;
+    let currentOneShotAction = null;
+    let currentOneShotClip = null;
+    let lastPickedClip = null;
+    const reactionClips = []; // { name, category, clip }
+    const motionPools = {
+      idle: [], touch: [], touch_head: [], touch_body: [], touch_lower: [],
+      greet: [], talk: [], special: []
+    };
+    let baseModelHeight = 1.5;
+    let baseModelCenterY = 0.75;
+    let baseVrmPos = new THREE.Vector3();
+    let baseFootRef = null; // { x, y, z } in vrm.scene local space
+    const _tmpFootL = new THREE.Vector3();
+    const _tmpFootR = new THREE.Vector3();
+
+    function getLocalFootAnchor(vrm) {
+      const h = vrm?.humanoid;
+      if (!h) return null;
+      const lf = h.getNormalizedBoneNode('leftFoot') || h.getNormalizedBoneNode('leftLowerLeg');
+      const rf = h.getNormalizedBoneNode('rightFoot') || h.getNormalizedBoneNode('rightLowerLeg');
+      if (!lf || !rf) return null;
+      vrm.scene.updateMatrixWorld(true);
+      lf.getWorldPosition(_tmpFootL);
+      rf.getWorldPosition(_tmpFootR);
+      vrm.scene.worldToLocal(_tmpFootL);
+      vrm.scene.worldToLocal(_tmpFootR);
+      return {
+        x: (_tmpFootL.x + _tmpFootR.x) * 0.5,
+        y: Math.min(_tmpFootL.y, _tmpFootR.y),
+        z: (_tmpFootL.z + _tmpFootR.z) * 0.5
+      };
+    }
+    let gazeTargetX = 0, gazeTargetY = 0;
+    let gazeCurX = 0, gazeCurY = 0;
+    let curHeadX = 0, curHeadY = 0, curHeadZ = 0;
+    let curNeckX = 0, curNeckY = 0;
+    let blinkTimer = 3.2;
+    let blinkPhase = 0;
+    let curBlink = 0;
+    let currentEmotion = 'neutral';
+    const targetVowels = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+    const curVowels = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+    const curEmoWeights = { happy: 0, angry: 0, sad: 0, surprised: 0, relaxed: 0 };
+
+    // Smoothly eased full-body reaction state (no abrupt snaps!)
+    let activeReaction = null; // { type: 'head'|'body'|'lower', elapsed: 0, duration: 2.2, dir: 1|-1 }
+    let pokeEmotionTimer = null;
+
+    function spawnPokeParticles(zone, x, y) {
+      const sets = {
+        head: { syms: ['♥', '✦', '✿', '♡'], colors: ['#ff8fab', '#ffb3c6', '#ffd166', '#ff758f'] },
+        body: { syms: ['✦', '✧', '·', '⋆'], colors: ['#86a2ff', '#a5b4fc', '#fde68a', '#f9a8d4'] },
+        lower: { syms: ['💢', '✦', '×'], colors: ['#f87171', '#fb923c', '#facc15'] }
+      };
+      const cfg = sets[zone] || sets.body;
+      const count = zone === 'lower' ? 7 : 10;
+      for (let i = 0; i < count; i++) {
+        const el = document.createElement('span');
+        el.textContent = cfg.syms[i % cfg.syms.length];
+        const color = cfg.colors[i % cfg.colors.length];
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+        const dist = 28 + Math.random() * 44;
+        const dx = Math.cos(angle) * dist;
+        const dy = Math.sin(angle) * dist - (zone === 'head' ? 28 : 10);
+        const size = 16 + Math.random() * 10;
+        el.style.cssText = `position:fixed;left:${x}px;top:${y}px;z-index:2147483646;pointer-events:none;user-select:none;color:${color};font-size:${size}px;font-weight:bold;text-shadow:0 0 10px ${color};`;
+        document.body.appendChild(el);
+        const rot = ((Math.random() - 0.5) * 60).toFixed(0);
+        el.animate([
+          { transform: 'translate(-50%,-50%) scale(0.4) rotate(0deg)', opacity: 1 },
+          { transform: `translate(calc(-50% + ${(dx * 0.65).toFixed(1)}px), calc(-50% + ${(dy * 0.65).toFixed(1)}px)) scale(1.25) rotate(${rot}deg)`, opacity: 0.95, offset: 0.45 },
+          { transform: `translate(calc(-50% + ${dx.toFixed(1)}px), calc(-50% + ${dy.toFixed(1)}px)) scale(0.85) rotate(${rot}deg)`, opacity: 0 }
+        ], { duration: 780, easing: 'cubic-bezier(0.16,1,0.3,1)', fill: 'forwards' });
+        setTimeout(() => el.remove(), 820);
+      }
+    }
+
+    let idleExtras = []; // Non-loop idle fidget/break clips inside motions/idle/
+    let idleBreakMinMs = 18000;
+    let idleBreakMaxMs = 35000;
+    let nextIdleBreakAt = performance.now() + 18000 + Math.random() * 14000;
+
+    function scheduleNextIdleBreak(nowMs = performance.now()) {
+      if (idleBreakMinMs <= 0) {
+        nextIdleBreakAt = Infinity;
+        return;
+      }
+      const span = Math.max(0, idleBreakMaxMs - idleBreakMinMs);
+      nextIdleBreakAt = nowMs + idleBreakMinMs + Math.random() * span;
+    }
+
+    window.__setIdleBreakInterval = (minSec, maxSec) => {
+      const mn = Math.max(0, Number(minSec) || 0);
+      const mx = mn <= 0 ? 0 : Math.max(mn, Number(maxSec) || mn);
+      idleBreakMinMs = mn * 1000;
+      idleBreakMaxMs = mx * 1000;
+      scheduleNextIdleBreak();
+    };
+
+    function pickFromPool(pool) {
+      if (!pool || pool.length === 0) return null;
+      let cand = pool;
+      if (pool.length > 1 && lastPickedClip) {
+        cand = pool.filter(c => c.clip !== lastPickedClip);
+      }
+      return cand[Math.floor(Math.random() * cand.length)];
+    }
+
+    function playVrmaByQuery(query, fadeSec = 0.3) {
+      if (!mixer || !idleAction || reactionClips.length === 0) return false;
+      let picked = null;
+      if (typeof query === 'number' && query >= 0 && query < reactionClips.length) {
+        picked = reactionClips[Math.floor(query)];
+      } else if (typeof query === 'string' && query.trim()) {
+        const q = query.trim().toLowerCase();
+        if (q === 'random') {
+          // Strict isolation: 'random' ONLY draws from touch pool, NEVER from special!
+          picked = pickFromPool(motionPools.touch);
+        } else if (Object.prototype.hasOwnProperty.call(motionPools, q)) {
+          picked = pickFromPool(motionPools[q]);
+        } else {
+          // Explicit name query searches ALL pools (including special/)
+          picked = reactionClips.find(c => c.name.toLowerCase() === q)
+                || reactionClips.find(c => c.name.toLowerCase().includes(q));
+        }
+      } else {
+        picked = pickFromPool(motionPools.touch);
+      }
+      if (!picked) return false;
+      lastPickedClip = picked.clip;
+
+      const nextAction = mixer.clipAction(picked.clip);
+      nextAction.reset();
+      nextAction.enabled = true;
+      nextAction.setEffectiveTimeScale(1);
+      nextAction.setEffectiveWeight(1);
+      nextAction.setLoop(THREE.LoopOnce, 1);
+      nextAction.clampWhenFinished = true; // Hold last pose so it NEVER drops to T-pose!
+      nextAction.play();
+
+      const prev = currentOneShotAction || idleAction;
+      if (prev !== nextAction) {
+        prev.crossFadeTo(nextAction, Math.max(0.05, Number(fadeSec) || 0.3), false);
+      }
+      currentOneShotAction = nextAction;
+      currentOneShotClip = picked.clip;
+      return true;
+    }
+
+    function playTouchReactionVrma(zone) {
+      // Strictly pick from zone-specific touch_<zone>/ first, then touch/ — NEVER from special/!
+      const zonePool = motionPools['touch_' + zone];
+      if (zonePool && zonePool.length > 0) return playVrmaByQuery('touch_' + zone, 0.28);
+      if (motionPools.touch.length > 0) return playVrmaByQuery('touch', 0.28);
+      return false;
+    }
+
+    let lastPokeReactionAt = 0;
+    let bubbleBusyWithReply = false;
+    const _hitP1 = new THREE.Vector3();
+    const _hitP2 = new THREE.Vector3();
+
+    function projectBone2D(vrm, boneName, outVec) {
+      const node = vrm.humanoid?.getNormalizedBoneNode(boneName);
+      if (!node) return null;
+      node.getWorldPosition(outVec);
+      outVec.project(camera);
+      return {
+        x: (outVec.x * 0.5 + 0.5) * window.innerWidth,
+        y: (-outVec.y * 0.5 + 0.5) * window.innerHeight
+      };
+    }
+
+    function distToSegment(px, py, ax, ay, bx, by) {
+      const dx = bx - ax, dy = by - ay;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq < 1e-4) return Math.hypot(px - ax, py - ay);
+      const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+      return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+    }
+
+    // ---- Interactive Tactile Physics: Hair Rub (Dynamic SpringBone Collider + Head Spring) & Cheek Pinch (GPU Soft-Body Shader) ----
+    const cheekPinchUniforms = {
+      uPinchOrigin: { value: new THREE.Vector3() },
+      uPinchDelta: { value: new THREE.Vector3() },
+      uPinchRadius: { value: 0.0 },
+      uHeadCenter: { value: new THREE.Vector3() },
+      uModelScale: { value: 1.0 }
+    };
+    const pinchOriginLocal = new THREE.Vector3();
+    const pinchTargetDelta = new THREE.Vector3();
+    const pinchCurDelta = new THREE.Vector3();
+    const pinchVel = new THREE.Vector3();
+    let pinchActive = false;
+    let pinchSide = 0; // -1 = viewer-left cheek (drag -X outward), +1 = viewer-right cheek (drag +X outward)
+    let curPinchBlush = 0;
+
+    const handColliderNode = new THREE.Object3D();
+    handColliderNode.name = '__hand_rub_collider__';
+    handColliderNode.position.set(0, -999, 0);
+    scene.add(handColliderNode);
+    let handColliderInjected = false;
+
+    // Second-order spring state for head rubbing / cheek-pull follow
+    let rubHeadY = 0, rubHeadZ = 0, rubHeadX = 0;
+    let rubVelY = 0, rubVelZ = 0, rubVelX = 0;
+    let rubTargetY = 0, rubTargetZ = 0, rubTargetX = 0;
+
+    // Step 3: 2-Bone Analytical Arm & Leg IK + Torso/Chest/Tail SpringBone Touch
+    let activeArmSide = null; // 'left' | 'right' | null
+    let armIkWeight = 0;
+    let armIkTargetWeight = 0;
+    const armIkTargetWorld = new THREE.Vector3();
+    const armIkCurWorld = new THREE.Vector3();
+    const armGrabOffset = new THREE.Vector3();
+
+    let activeLegSide = null; // 'left' | 'right' | null
+    const LEG = {   // 保留高抬腿上限 + 动态共面极点（高抬不外拐）
+      liftCap: 0.40, dropCap: 0.03, lateralOut: 0.20, lateralIn: 0.05,
+      thetaSoft: 115, thetaHard: 125,   // 髋角：还原最高抬腿位置
+      phiEnd: 15, phiHard: 145,         // 第二段末态屈膝 15°
+      rTop: 0.6,                        // 前 60% 抬大腿，后 40% 伸小腿
+      minReachDeg: 145,
+      reachFactor: 0.999
+    };
+    const legIkWeight = { left: 0, right: 0 };
+    const legIkTargetWeight = { left: 0, right: 0 };
+    const legIkTargetWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
+    const legIkCurWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
+    const legPress = { left: null, right: null };   // 按下时的 θ/φ/骨长/髋位置
+    const legGrabOffset = new THREE.Vector3();
+    const legRestFootWorld = new THREE.Vector3();
+
+    let torsoSpringX = 0, torsoSpringY = 0, torsoSpringZ = 0;
+    let torsoVelX = 0, torsoVelY = 0, torsoVelZ = 0;
+    let torsoTargetX = 0, torsoTargetY = 0, torsoTargetZ = 0;
+    // Lively underdamped breast bounce spring (drives root Breast_L/R + cascades into SpringBone .001/.002!)
+    const breastBones = [];
+    const breastRootBones = []; // Array<{ bone, restPos, restQuat, restScale, side }>
+    let breastX = 0, breastY = 0, breastZ = 0;
+    let breastVelX = 0, breastVelY = 0, breastVelZ = 0;
+    let breastTargetX = 0, breastTargetY = 0;
+    let breastDirty = false;
+    const _brLocalDelta = new THREE.Vector3();
+    const _brParentQInv = new THREE.Quaternion();
+    const _projTmp = new THREE.Vector3();
+    const _ikA = new THREE.Vector3(), _ikB = new THREE.Vector3(), _ikC = new THREE.Vector3();
+    const _ikU = new THREE.Vector3(), _ikPole = new THREE.Vector3(), _ikN = new THREE.Vector3();
+    const _ikBDes = new THREE.Vector3(), _ikDir1 = new THREE.Vector3(), _ikDir2 = new THREE.Vector3();
+    const _ikTargetClamped = new THREE.Vector3();
+    const _ikLastPole = new THREE.Vector3(0, 0, 1);
+    const _ikQWorld = new THREE.Quaternion(), _ikQParent = new THREE.Quaternion(), _ikQTarget = new THREE.Quaternion();
+    const _bodyDeltaQ = new THREE.Quaternion(), _bodyEuler = new THREE.Euler();
+    const _chestPosTmp = new THREE.Vector3();
+
+    function applyWorldDeltaRotationToBone(bone, qWorldDelta, weight) {
+      if (!bone || !bone.parent || weight <= 0.0001) return;
+      bone.parent.getWorldQuaternion(_ikQParent);
+      _ikQTarget.copy(_ikQParent).invert().multiply(qWorldDelta).multiply(_ikQParent).multiply(bone.quaternion);
+      bone.quaternion.slerp(_ikQTarget, Math.max(0, Math.min(1, weight)));
+    }
+
+    function solveTwoBoneLimbIK(vrm, upperName, lowerName, endName, targetWorld, poleDir, weight, reachFactor = 0.96, minReachDeg = 0) {
+      const h = vrm.humanoid;
+      if (!h || weight <= 0.001) return;
+      const upper = h.getNormalizedBoneNode(upperName);
+      const lower = h.getNormalizedBoneNode(lowerName);
+      const endBone = h.getNormalizedBoneNode(endName);
+      if (!upper || !lower || !endBone) return;
+
+      vrm.scene.updateMatrixWorld(true);
+      upper.getWorldPosition(_ikA);
+      lower.getWorldPosition(_ikB);
+      endBone.getWorldPosition(_ikC);
+
+      const L1 = Math.max(0.05, _ikA.distanceTo(_ikB));
+      const L2 = Math.max(0.05, _ikB.distanceTo(_ikC));
+      const maxReach = (L1 + L2) * reachFactor;
+      const minReach = minReachDeg > 0
+        ? Math.sqrt(L1 * L1 + L2 * L2 + 2 * L1 * L2 * Math.cos(minReachDeg * Math.PI / 180))
+        : Math.abs(L1 - L2) + 0.03;
+
+      _ikU.subVectors(targetWorld, _ikA);
+      let d = _ikU.length();
+      if (d < 1e-4) return;
+      _ikU.divideScalar(d);
+      d = Math.max(minReach, Math.min(maxReach, d));
+      _ikTargetClamped.copy(_ikA).addScaledVector(_ikU, d);   // 上下两段共用同一可达目标（Sol 指出原实现下段仍在追原始目标）
+
+      const cosAlpha = Math.max(-1, Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)));
+      const sinAlpha = Math.sqrt(Math.max(0, 1 - cosAlpha * cosAlpha));
+
+      _ikPole.copy(poleDir).normalize();
+      _ikN.copy(_ikPole).addScaledVector(_ikU, -_ikPole.dot(_ikU));
+      if (_ikN.lengthSq() < 1e-5) {
+        // 极点与目标方向共线：沿用上一帧有效屈膝方向，避免翻膝
+        _ikN.copy(_ikLastPole).addScaledVector(_ikU, -_ikLastPole.dot(_ikU));
+        if (_ikN.lengthSq() < 1e-5) _ikN.set(0, 0, poleDir.z >= 0 ? 1 : -1);
+      }
+      _ikN.normalize();
+      _ikLastPole.copy(_ikN);
+
+      _ikBDes.copy(_ikA)
+        .addScaledVector(_ikU, L1 * cosAlpha)
+        .addScaledVector(_ikN, L1 * sinAlpha);
+
+      _ikDir1.subVectors(_ikB, _ikA).normalize();
+      _ikDir2.subVectors(_ikBDes, _ikA).normalize();
+      _ikQWorld.setFromUnitVectors(_ikDir1, _ikDir2);
+      applyWorldDeltaRotationToBone(upper, _ikQWorld, weight);
+
+      upper.updateMatrixWorld(true);
+      lower.getWorldPosition(_ikB);
+      endBone.getWorldPosition(_ikC);
+      _ikDir1.subVectors(_ikC, _ikB).normalize();
+      _ikDir2.subVectors(_ikTargetClamped, _ikB).normalize();
+      _ikQWorld.setFromUnitVectors(_ikDir1, _ikDir2);
+      applyWorldDeltaRotationToBone(lower, _ikQWorld, weight);
+    }
+
+    function solveTwoBoneArmIK(vrm, side, targetWorld, weight) {
+      // Natural elbow pole: outward (+X for character's left, -X for character's right), slightly down & slightly back
+      const sideSign = side === 'left' ? 1 : -1;
+      const pole = new THREE.Vector3(sideSign * 0.82, -0.45, -0.22);
+      solveTwoBoneLimbIK(
+        vrm,
+        side === 'left' ? 'leftUpperArm' : 'rightUpperArm',
+        side === 'left' ? 'leftLowerArm' : 'rightLowerArm',
+        side === 'left' ? 'leftHand' : 'rightHand',
+        targetWorld, pole, weight, LEG.reachFactor, LEG.minReachDeg
+      );
+    }
+
+    function solveTwoBoneLegIK(vrm, side, targetWorld, weight) {
+      // Dynamic coplanar knee pole: follows foot lateral offset so thigh & shin ALWAYS stay in one natural plane!
+      const sideSign = side === 'left' ? 1 : -1;
+      const upBone = vrm.humanoid?.getNormalizedBoneNode(side === 'left' ? 'leftUpperLeg' : 'rightUpperLeg');
+      let latOff = 0;
+      if (upBone) {
+        upBone.getWorldPosition(_chestPosTmp);
+        latOff = Math.max(-0.35, Math.min(0.35, (targetWorld.x - _chestPosTmp.x) * 1.8));
+      }
+      const pole = new THREE.Vector3(latOff + sideSign * 0.04, 0.72, 0.70);
+      solveTwoBoneLimbIK(
+        vrm,
+        side === 'left' ? 'leftUpperLeg' : 'rightUpperLeg',
+        side === 'left' ? 'leftLowerLeg' : 'rightLowerLeg',
+        side === 'left' ? 'leftFoot' : 'rightFoot',
+        targetWorld, pole, weight, LEG.reachFactor, LEG.minReachDeg
+      );
+    }
+
+    // ---- 工业级轻量 XPBD 单层布料代理笼（Proxy Cage）+ 多层裙同步绑定 ----
+    // 1. 运行时围绕当前模型裙摆构建 24x11 (=264 粒子) 光滑闭环圆锥布料代理笼（自动贴合腰口与下摆真实轮廓）
+    // 2. CPU 每帧运行 4 次子迭代 XPBD：纵向/周向/对角距离约束（不可拉伸，杜绝拉丝硬边）+ 隔行弯曲约束 + 双腿/双手胶囊碰撞 + 鼠标拨动
+    // 3. 将 264 个代理粒子的位移差分写入 24x11 Float DataTexture，GPU 顶点着色器手写双线性采样同步驱动白围裙/黑百褶/白内衬全部层，零穿插零卡顿！
+    let skirtDrape = null;
+    let skirtSwayX = 0, skirtSwayZ = 0, skirtSwayVelX = 0, skirtSwayVelZ = 0;
+
+    const CAGE_COLS = 24; // 周向 24 段（每段 15°）
+    const CAGE_ROWS = 11; // 纵向 11 层（row=0 腰口固定 -> row=10 裙摆底端）
+
+    function createSkirtCageSim() {
+      const N = CAGE_COLS * CAGE_ROWS;
+      const rest = new Float32Array(N * 3);     // 相对 hips 的静态参考坐标 (模型单位，不含 world scale)
+      const pos = new Float32Array(N * 3);      // 当前模拟坐标 (相对 hips，模型单位)
+      const prev = new Float32Array(N * 3);     // 上一帧坐标 (Verlet/XPBD 速度)
+      const invMass = new Float32Array(N);      // row=0 锁死 = 0
+      const deltaData = new Float32Array(N * 4); // 上传给 GPU 的 RGBA Float 纹理 (xyz = delta, w = 1)
+      const tex = new THREE.DataTexture(deltaData, CAGE_COLS, CAGE_ROWS, THREE.RGBAFormat, THREE.FloatType);
+      tex.minFilter = THREE.NearestFilter;
+      tex.magFilter = THREE.NearestFilter;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+
+      return {
+        cols: CAGE_COLS, rows: CAGE_ROWS, count: N,
+        rest, pos, prev, invMass, deltaData, tex,
+        constraints: [], // Array<{ i, j, restLen, compliance }>
+        skirtTopOff: -0.02, // 相对 hips.y 的腰口起始偏移
+        skirtLen: 0.62,     // 裙总长
+        initialized: false
+      };
+    }
+
+    function buildSkirtCageGeometry(cage, vrm) {
+      const h = vrm.humanoid;
+      const raw = (n) => h?.getRawBoneNode?.(n) || h?.getNormalizedBoneNode?.(n);
+      const hipNode = raw('hips');
+      if (!hipNode) return;
+      modelRoot.updateMatrixWorld(true);
+      const hipW = hipNode.getWorldPosition(new THREE.Vector3());
+      const sc = modelRoot.scale.x || 1.0;
+
+      // 自动扫描裙摆网格的真实径向包络（每层半径），让代理笼贴合当前角色裙型！
+      const rowRadSum = new Float32Array(CAGE_ROWS);
+      const rowRadCnt = new Uint32Array(CAGE_ROWS);
+      let maxDrop = 0.62;
+      const vTmp = new THREE.Vector3();
+
+      let foundDropMax = 0;
+      vrm.scene.traverse((o) => {
+        if (!o.isSkinnedMesh) return;
+        const low = ((o.name || '') + ' ' + (o.parent?.name || '')).toLowerCase();
+        if (!/(apron|skirt|dress|cylinder008)/.test(low)) return;
+        const posAttr = o.geometry?.attributes?.position;
+        if (!posAttr) return;
+        const step = Math.max(1, Math.floor(posAttr.count / 1200));
+        for (let i = 0; i < posAttr.count; i += step) {
+          vTmp.fromBufferAttribute(posAttr, i).applyMatrix4(o.matrixWorld);
+          const drop = (hipW.y - 0.02 * sc - vTmp.y) / sc;
+          if (drop > foundDropMax && drop < 0.95) foundDropMax = drop;
+        }
+      });
+      if (foundDropMax > 0.25) maxDrop = foundDropMax;
+      cage.skirtTopOff = -0.02;
+      cage.skirtLen = Math.max(0.35, maxDrop);
+
+      vrm.scene.traverse((o) => {
+        if (!o.isSkinnedMesh) return;
+        const low = ((o.name || '') + ' ' + (o.parent?.name || '')).toLowerCase();
+        if (!/(apron|skirt|dress|cylinder008)/.test(low)) return;
+        const posAttr = o.geometry?.attributes?.position;
+        if (!posAttr) return;
+        const step = Math.max(1, Math.floor(posAttr.count / 2000));
+        for (let i = 0; i < posAttr.count; i += step) {
+          vTmp.fromBufferAttribute(posAttr, i).applyMatrix4(o.matrixWorld);
+          const drop = (hipW.y + cage.skirtTopOff * sc - vTmp.y) / sc;
+          if (drop < 0 || drop > cage.skirtLen) continue;
+          const rIdx = Math.min(CAGE_ROWS - 1, Math.max(0, Math.round((drop / cage.skirtLen) * (CAGE_ROWS - 1))));
+          const rad = Math.hypot((vTmp.x - hipW.x) / sc, (vTmp.z - hipW.z) / sc);
+          if (rad > 0.08 && rad < 0.52) {
+            rowRadSum[rIdx] += rad;
+            rowRadCnt[rIdx]++;
+          }
+        }
+      });
+
+      const radii = new Float32Array(CAGE_ROWS);
+      for (let r = 0; r < CAGE_ROWS; r++) {
+        const t = r / (CAGE_ROWS - 1);
+        const fallback = 0.13 + t * 0.19;
+        const measured = rowRadCnt[r] > 10 ? (rowRadSum[r] / rowRadCnt[r]) : fallback;
+        radii[r] = measured * 0.75 + fallback * 0.25;
+        if (r > 0 && radii[r] < radii[r - 1]) radii[r] = radii[r - 1] + 0.008;
+      }
+
+      for (let r = 0; r < CAGE_ROWS; r++) {
+        const t = r / (CAGE_ROWS - 1);
+        const y = cage.skirtTopOff - t * cage.skirtLen;
+        const rad = radii[r];
+        for (let c = 0; c < CAGE_COLS; c++) {
+          const idx = r * CAGE_COLS + c;
+          const phi = (c / CAGE_COLS) * Math.PI * 2 - Math.PI;
+          const x = Math.sin(phi) * rad;
+          const z = Math.cos(phi) * rad;
+          cage.rest[idx * 3] = x;
+          cage.rest[idx * 3 + 1] = y;
+          cage.rest[idx * 3 + 2] = z;
+          cage.pos[idx * 3] = x;
+          cage.pos[idx * 3 + 1] = y;
+          cage.pos[idx * 3 + 2] = z;
+          cage.prev[idx * 3] = x;
+          cage.prev[idx * 3 + 1] = y;
+          cage.prev[idx * 3 + 2] = z;
+          cage.invMass[idx] = r === 0 ? 0.0 : (r === 1 ? 0.45 : 1.0);
+        }
+      }
+
+      cage.constraints.length = 0;
+      const addDist = (i, j, compliance) => {
+        const dx = cage.rest[i * 3] - cage.rest[j * 3];
+        const dy = cage.rest[i * 3 + 1] - cage.rest[j * 3 + 1];
+        const dz = cage.rest[i * 3 + 2] - cage.rest[j * 3 + 2];
+        const L = Math.hypot(dx, dy, dz);
+        if (L > 1e-4) cage.constraints.push({ i, j, restLen: L, compliance });
+      };
+      for (let r = 0; r < CAGE_ROWS; r++) {
+        for (let c = 0; c < CAGE_COLS; c++) {
+          const i = r * CAGE_COLS + c;
+          const cNext = (c + 1) % CAGE_COLS;
+          const cNext2 = (c + 2) % CAGE_COLS;
+          if (r > 0) addDist(i, r * CAGE_COLS + cNext, 0.0015);
+          if (r + 1 < CAGE_ROWS) {
+            addDist(i, (r + 1) * CAGE_COLS + c, 0.0006);
+            addDist(i, (r + 1) * CAGE_COLS + cNext, 0.0020);
+            addDist(r * CAGE_COLS + cNext, (r + 1) * CAGE_COLS + c, 0.0020);
+          }
+          if (r + 2 < CAGE_ROWS) addDist(i, (r + 2) * CAGE_COLS + c, 0.0080);
+          if (r > 0) addDist(i, r * CAGE_COLS + cNext2, 0.0080);
+        }
+      }
+      cage.initialized = true;
+    }
+
+    function pushPointOutOfCapsule(posArr, prevArr, idx3, ax, ay, az, bx, by, bz, R, preferUp) {
+      const px = posArr[idx3], py = posArr[idx3 + 1], pz = posArr[idx3 + 2];
+      const abx = bx - ax, aby = by - ay, abz = bz - az;
+      const len2 = abx * abx + aby * aby + abz * abz;
+      if (len2 < 1e-6) return false;
+      let t = ((px - ax) * abx + (py - ay) * aby + (pz - az) * abz) / len2;
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      const cx = ax + abx * t, cy = ay + aby * t, cz = az + abz * t;
+      let dx = px - cx, dy = py - cy, dz = pz - cz;
+      const dist2 = dx * dx + dy * dy + dz * dz;
+      if (dist2 >= R * R) return false;
+      const dist = Math.sqrt(dist2);
+      if (dist < 1e-4) {
+        dx = 0; dy = 0.7; dz = 0.7;
+      } else {
+        dx /= dist; dy /= dist; dz /= dist;
+      }
+      if (preferUp && dy < 0.25) {
+        // 优先将布料顺滑托向腿正上方 (+Y) 与前方 (+Z)，减弱横向劈裂避免裙子从腿中间向两侧裂开
+        dx *= 0.35;
+        dy = Math.max(0.65, Math.abs(dy) + 0.45);
+        dz = Math.max(0.20, dz);
+        const nl = Math.hypot(dx, dy, dz) || 1;
+        dx /= nl; dy /= nl; dz /= nl;
+      }
+      const pen = R - dist;
+      const nx = px + dx * pen, ny = py + dy * pen, nz = pz + dz * pen;
+      posArr[idx3] = nx; posArr[idx3 + 1] = ny; posArr[idx3 + 2] = nz;
+      prevArr[idx3]     += (nx - prevArr[idx3]) * 0.90;
+      prevArr[idx3 + 1] += (ny - prevArr[idx3 + 1]) * 0.90;
+      prevArr[idx3 + 2] += (nz - prevArr[idx3 + 2]) * 0.90;
+      return true;
+    }
+
+    // 抗隧穿单侧腿上表面托举（限定邻近区 + 无弹性阻尼，平滑不抽搐！）
+    function liftPointAboveLegSegment(posArr, prevArr, idx3, ax, ay, az, bx, by, bz, R) {
+      const px = posArr[idx3], py = posArr[idx3 + 1], pz = posArr[idx3 + 2];
+      if (pz < -0.02) return false;
+      const abx = bx - ax, aby = by - ay, abz = bz - az;
+      const hLen2 = abx * abx + abz * abz;
+      if (hLen2 < 1e-4) return false;
+      const t = ((px - ax) * abx + (pz - az) * abz) / hLen2;
+      if (t < -0.05 || t > 1.05) return false;
+      const tc = t < 0 ? 0 : (t > 1 ? 1 : t);
+      const cx = ax + abx * tc, cy = ay + aby * tc, cz = az + abz * tc;
+      if (py < cy - 0.16) return false;
+      const latX = px - cx, latZ = pz - cz;
+      const lat2 = latX * latX + latZ * latZ;
+      const bandR = R * 1.30;
+      if (lat2 >= bandR * bandR) return false;
+      const surfH = Math.sqrt(Math.max(0, bandR * bandR - lat2)) * (R / bandR);
+      const minY = cy + surfH;
+      if (py < minY) {
+        const liftAmt = (minY - py) * 0.58;
+        const ny = py + liftAmt;
+        posArr[idx3 + 1] = ny;
+        prevArr[idx3 + 1] += (ny - prevArr[idx3 + 1]) * 0.92;
+        return true;
+      }
+      return false;
+    }
+
+    const _smoothTmp = new Float32Array(CAGE_COLS * CAGE_ROWS * 3);
+    function stepSkirtCageXPBD(cage, dt, capsules, swayX, swayZ, anyLegActive) {
+      const subSteps = 3;
+      const h = Math.min(dt, 0.025) / subSteps;
+      const h2 = h * h;
+      const N = cage.count;
+      const pos = cage.pos, prev = cage.prev, rest = cage.rest, invM = cage.invMass;
+      const damping = 0.78;
+      const maxStepV = anyLegActive ? 0.026 : 0.011;
+      const restPull = anyLegActive ? 0.032 : 0.20;
+
+      for (let step = 0; step < subSteps; step++) {
+        for (let i = 0; i < N; i++) {
+          const w = invM[i];
+          if (w === 0) continue;
+          const i3 = i * 3;
+          const rRow = Math.floor(i / CAGE_COLS) / (CAGE_ROWS - 1);
+          let vx = (pos[i3] - prev[i3]) * damping;
+          let vy = (pos[i3 + 1] - prev[i3 + 1]) * damping;
+          let vz = (pos[i3 + 2] - prev[i3 + 2]) * damping;
+          const vLen = Math.hypot(vx, vy, vz);
+          if (vLen > maxStepV) {
+            const s = maxStepV / vLen;
+            vx *= s; vy *= s; vz *= s;
+          }
+          prev[i3] = pos[i3];
+          prev[i3 + 1] = pos[i3 + 1];
+          prev[i3 + 2] = pos[i3 + 2];
+
+          const swayF = rRow * rRow;
+          pos[i3] += vx + (swayX * 1.4 * swayF) * h2;
+          pos[i3 + 1] += vy + (-1.6 * (anyLegActive ? 1.0 : 0.14)) * h2;
+          pos[i3 + 2] += vz + (swayZ * 1.2 * swayF) * h2;
+
+          const pull = restPull * (1.2 - 0.65 * rRow);
+          pos[i3] += (rest[i3] - pos[i3]) * pull;
+          pos[i3 + 1] += (rest[i3 + 1] - pos[i3 + 1]) * pull;
+          pos[i3 + 2] += (rest[i3 + 2] - pos[i3 + 2]) * pull;
+        }
+
+        const cons = cage.constraints;
+        for (let it = 0; it < 2; it++) {
+          for (let k = 0; k < cons.length; k++) {
+            const c = cons[k];
+            const wi = invM[c.i], wj = invM[c.j];
+            const wSum = wi + wj;
+            if (wSum <= 0) continue;
+            const i3 = c.i * 3, j3 = c.j * 3;
+            const dx = pos[i3] - pos[j3];
+            const dy = pos[i3 + 1] - pos[j3 + 1];
+            const dz = pos[i3 + 2] - pos[j3 + 2];
+            const d = Math.hypot(dx, dy, dz);
+            if (d < 1e-5) continue;
+            const alpha = c.compliance / h2;
+            const corr = (d - c.restLen) / (wSum + alpha) / d;
+            if (wi > 0) {
+              pos[i3] -= dx * corr * wi;
+              pos[i3 + 1] -= dy * corr * wi;
+              pos[i3 + 2] -= dz * corr * wi;
+            }
+            if (wj > 0) {
+              pos[j3] += dx * corr * wj;
+              pos[j3 + 1] += dy * corr * wj;
+              pos[j3 + 2] += dz * corr * wj;
+            }
+          }
+
+          for (let i = CAGE_COLS; i < N; i++) {
+            const i3 = i * 3;
+            for (let m = 0; m < capsules.length; m++) {
+              const cap = capsules[m];
+              if (cap.preferUp) {
+                liftPointAboveLegSegment(pos, prev, i3, cap.ax, cap.ay, cap.az, cap.bx, cap.by, cap.bz, cap.r);
+              }
+              pushPointOutOfCapsule(pos, prev, i3, cap.ax, cap.ay, cap.az, cap.bx, cap.by, cap.bz, cap.r, cap.preferUp);
+            }
+          }
+        }
+      }
+
+      // 2 轮空间拉普拉斯平滑（熨平侧面折角与锯齿）+ 非对称时间低通滤波（快抬紧跟、回落丝滑零抽搐！）
+      for (let i = 0; i < N; i++) {
+        const i3 = i * 3;
+        _smoothTmp[i3]     = pos[i3]     - rest[i3];
+        _smoothTmp[i3 + 1] = pos[i3 + 1] - rest[i3 + 1];
+        _smoothTmp[i3 + 2] = pos[i3 + 2] - rest[i3 + 2];
+      }
+      const dd = cage.deltaData;
+      const clampedDt = Math.min(dt, 0.033);
+      const tAlphaUp = 1 - Math.exp(-clampedDt * 58);   // 抬腿顶起裙摆时极速跟手（~85%/帧），杜绝快抬穿模！
+      const tAlphaDown = 1 - Math.exp(-clampedDt * 18); // 回落与静止时保持丝绸级低通，彻底防抖动
+      for (let r = 0; r < CAGE_ROWS; r++) {
+        for (let c = 0; c < CAGE_COLS; c++) {
+          const idx = r * CAGE_COLS + c;
+          const i3 = idx * 3, i4 = idx * 4;
+          if (r === 0) {
+            dd[i4] = dd[i4 + 1] = dd[i4 + 2] = 0;
+            dd[i4 + 3] = 1.0;
+            continue;
+          }
+          const cL = (c - 1 + CAGE_COLS) % CAGE_COLS;
+          const cR = (c + 1) % CAGE_COLS;
+          const rU = Math.max(0, r - 1);
+          const rD = Math.min(CAGE_ROWS - 1, r + 1);
+          const iL = (r * CAGE_COLS + cL) * 3;
+          const iR = (r * CAGE_COLS + cR) * 3;
+          const iU = (rU * CAGE_COLS + c) * 3;
+          const iD = (rD * CAGE_COLS + c) * 3;
+          // 5 点加权空间平滑：让侧面过渡如真丝绸般圆润
+          const sx = _smoothTmp[i3] * 0.48 + (_smoothTmp[iL] + _smoothTmp[iR]) * 0.16 + (_smoothTmp[iU] + _smoothTmp[iD]) * 0.10;
+          const sy = _smoothTmp[i3 + 1] * 0.48 + (_smoothTmp[iL + 1] + _smoothTmp[iR + 1]) * 0.16 + (_smoothTmp[iU + 1] + _smoothTmp[iD + 1]) * 0.10;
+          const sz = _smoothTmp[i3 + 2] * 0.48 + (_smoothTmp[iL + 2] + _smoothTmp[iR + 2]) * 0.16 + (_smoothTmp[iU + 2] + _smoothTmp[iD + 2]) * 0.10;
+          const newMag2 = sx * sx + sy * sy + sz * sz;
+          const oldMag2 = dd[i4] * dd[i4] + dd[i4 + 1] * dd[i4 + 1] + dd[i4 + 2] * dd[i4 + 2];
+          const a = (anyLegActive && newMag2 > oldMag2) ? tAlphaUp : tAlphaDown;
+          dd[i4]     += (sx - dd[i4]) * a;
+          dd[i4 + 1] += (sy - dd[i4 + 1]) * a;
+          dd[i4 + 2] += (sz - dd[i4 + 2]) * a;
+          dd[i4 + 3] = 1.0;
+        }
+      }
+      cage.tex.needsUpdate = true;
+    }
+
+    const SKIRT_CAGE_GLSL = `uniform sampler2D uCageTex;
+uniform vec3 uCageHip;
+uniform float uCageScale;
+uniform float uCageTopOff;
+uniform float uCageLen;
+uniform float uCageLayerBias;
+
+vec3 sampleCageBilinear(float uNorm, float vNorm) {
+  const float COLS = 24.0;
+  const float ROWS = 11.0;
+  float fx = fract(uNorm) * COLS;
+  float fy = clamp(vNorm, 0.0, 1.0) * (ROWS - 1.0);
+  float c0 = floor(fx);
+  float c1 = mod(c0 + 1.0, COLS);
+  float tx = fx - c0;
+  float r0 = floor(fy);
+  float r1 = min(r0 + 1.0, ROWS - 1.0);
+  float ty = fy - r0;
+
+  vec3 d00 = texture2D(uCageTex, vec2((c0 + 0.5) / COLS, (r0 + 0.5) / ROWS)).xyz;
+  vec3 d10 = texture2D(uCageTex, vec2((c1 + 0.5) / COLS, (r0 + 0.5) / ROWS)).xyz;
+  vec3 d01 = texture2D(uCageTex, vec2((c0 + 0.5) / COLS, (r1 + 0.5) / ROWS)).xyz;
+  vec3 d11 = texture2D(uCageTex, vec2((c1 + 0.5) / COLS, (r1 + 0.5) / ROWS)).xyz;
+  return mix(mix(d00, d10, tx), mix(d01, d11, tx), ty);
+}
+
+vec3 evalCageWorldPos(vec3 worldP) {
+  float sc = max(0.2, uCageScale);
+  vec3 q = (worldP - uCageHip) / sc;
+  float drop = uCageTopOff - q.y;
+  if (drop <= 0.0) return worldP;
+  float vNorm = clamp(drop / max(0.2, uCageLen), 0.0, 1.0);
+  float waistFade = smoothstep(0.0, 0.14, vNorm);
+  if (waistFade <= 0.0001) return worldP;
+
+  float phi = atan(q.x, q.z);
+  float uNorm = (phi + 3.14159265) / 6.28318530;
+  vec3 deltaLocal = sampleCageBilinear(uNorm, vNorm) * waistFade;
+  float dispLen = length(deltaLocal);
+  if (dispLen > 0.002 && uCageLayerBias > 0.0) {
+    vec3 outDir = normalize(vec3(q.x, 0.15, q.z) + deltaLocal * 2.0);
+    deltaLocal += outDir * (uCageLayerBias * clamp(dispLen / 0.04, 0.0, 1.0));
+  }
+  return worldP + deltaLocal * sc;
+}
+`;
+
+    function patchSkirtMeshForCage(mesh, u, isInnerLiner) {
+      if (!mesh || !mesh.isSkinnedMesh || mesh.userData._skirtCagePatched) return false;
+      const layerBias = isInnerLiner ? 0.0 : 0.007;
+
+      const patchMat = (m) => {
+        if (!m) return m;
+        m.side = THREE.DoubleSide;
+        const prev = m.onBeforeCompile;
+        m.onBeforeCompile = (s, r) => {
+          if (prev) prev.call(m, s, r);
+          s.uniforms.uCageTex = u.tex;
+          s.uniforms.uCageHip = u.hip;
+          s.uniforms.uCageScale = u.scale;
+          s.uniforms.uCageTopOff = u.topOff;
+          s.uniforms.uCageLen = u.len;
+          s.uniforms.uCageLayerBias = { value: layerBias };
+          s.vertexShader = SKIRT_CAGE_GLSL + s.vertexShader;
+          s.vertexShader = s.vertexShader.replace('#include <skinning_vertex>', `#include <skinning_vertex>
+  vec3 cageP = (modelMatrix * vec4(transformed, 1.0)).xyz;
+  vec3 cageN = normalize(mat3(modelMatrix) * objectNormal);
+  vec3 cageT = abs(cageN.y) < 0.9 ? normalize(cross(cageN, vec3(0.0, 1.0, 0.0))) : normalize(cross(cageN, vec3(1.0, 0.0, 0.0)));
+  vec3 cageB = cross(cageN, cageT);
+  vec3 cageD = evalCageWorldPos(cageP);
+  float cageEps = 0.004 * max(0.2, uCageScale);
+  vec3 cageNewN = normalize(cross(evalCageWorldPos(cageP + cageT * cageEps) - cageD, evalCageWorldPos(cageP + cageB * cageEps) - cageD));
+
+  mat3 cageInvM = inverse(mat3(modelMatrix));
+  transformed += cageInvM * (cageD - cageP);
+  objectNormal = normalize(cageInvM * cageNewN);
+  transformedNormal = normalMatrix * objectNormal;
+  #ifndef FLAT_SHADED
+    vNormal = normalize(transformedNormal);
+  #endif
+`);
+        };
+        m.customProgramCacheKey = () => m.uuid + '_xpbd_skirt_cage_v1';
+        m.needsUpdate = true;
+        return m;
+      };
+
+      const old = mesh.material;
+      mesh.material = Array.isArray(old)
+        ? old.map(x => patchMat(x.clone()))
+        : patchMat(old.clone());
+      mesh.userData._skirtCagePatched = true;
+      return true;
+    }
+
+    function attachSkirtDrapeToRoot(rootObj, isExternalOutfit = false) {
+      if (!rootObj || !skirtDrape) return 0;
+      let count = 0;
+      rootObj.traverse((o) => {
+        if (!o.isSkinnedMesh) return;
+        const nm = (o.name || '') + ' ' + (o.parent?.name || '');
+        const low = nm.toLowerCase();
+        if (/shoe|sock|garter|hat|ribbon|hair|horn|ear|tail|body|face|eye|panty|panties|bra|collar|wrist|cuff/i.test(low)) return;
+        const isTarget = isExternalOutfit
+          ? true
+          : /(apron|skirt|dress|cylinder008|cloak)/i.test(low);
+        if (!isTarget) return;
+        const isInner = /cylinder008|liner|inner|under/i.test(low);
+        if (patchSkirtMeshForCage(o, skirtDrape.u, isInner)) {
+          skirtDrape.objs.push(o);
+          count++;
+        }
+      });
+      return count;
+    }
+
+    function setupSkirtDrape(vrm) {
+      try {
+        const cage = createSkirtCageSim();
+        buildSkirtCageGeometry(cage, vrm);
+        const u = {
+          tex: { value: cage.tex },
+          hip: { value: new THREE.Vector3() },
+          scale: { value: modelRoot.scale.x || 1.0 },
+          topOff: { value: cage.skirtTopOff },
+          len: { value: cage.skirtLen }
+        };
+        skirtDrape = { cage, u, objs: [] };
+        skirtSwayX = skirtSwayZ = skirtSwayVelX = skirtSwayVelZ = 0;
+        attachSkirtDrapeToRoot(vrm.scene, false);
+        return { meshes: skirtDrape.objs.map(m => m.name), particles: cage.count, constraints: cage.constraints.length };
+      } catch (e) { skirtDrape = null; return null; }
+    }
+
+    // 严格遵守「腿 > 裙子 > 手」优先级：查询当前实时 XPBD 裙面外轮廓，将手部目标平滑推到裙面外侧！
+    // 返回 true 表示发生了裙面避让推出（支持拖手 + 静止待机 + 抬腿撑裙全时段避让！）
+    function pushHandOutOfSkirt(worldPos, sideSign, overrideHipW) {
+      if (!skirtDrape || !skirtDrape.cage || !skirtDrape.cage.initialized) return false;
+      const cage = skirtDrape.cage;
+      const hipW = overrideHipW || skirtDrape.u.hip.value;
+      const sc = modelRoot.scale.x || 1.0;
+      const lx = (worldPos.x - hipW.x) / sc;
+      const ly = (worldPos.y - hipW.y) / sc;
+      const lz = (worldPos.z - hipW.z) / sc;
+
+      const drop = cage.skirtTopOff - ly;
+      // 仅在裙摆覆盖高度区间内检测（腰口到裙摆底端再留 4cm 柔和过渡）
+      if (drop < -0.02 || drop > cage.skirtLen + 0.04) return false;
+      const vNorm = Math.max(0, Math.min(1, drop / Math.max(0.2, cage.skirtLen)));
+      const rowF = vNorm * (CAGE_ROWS - 1);
+      const r0 = Math.floor(rowF);
+      const r1 = Math.min(CAGE_ROWS - 1, r0 + 1);
+      const ty = rowF - r0;
+
+      const phi = Math.atan2(lx, lz); // [-π, π]
+      const uNorm = (phi + Math.PI) / (Math.PI * 2);
+      const colF = (uNorm - Math.floor(uNorm)) * CAGE_COLS;
+      const c0 = Math.floor(colF) % CAGE_COLS;
+      const c1 = (c0 + 1) % CAGE_COLS;
+      const tx = colF - Math.floor(colF);
+
+      // 双线性采样该方位角与高度处 XPBD 代理裙面的真实实时半径（取静态包络与实时形变较大值，确保袖口与手掌绝不穿入！）
+      const sampleRad = (r, c) => {
+        const i3 = (r * CAGE_COLS + c) * 3;
+        const rCur = Math.hypot(cage.pos[i3], cage.pos[i3 + 2]);
+        const rRest = Math.hypot(cage.rest[i3], cage.rest[i3 + 2]);
+        return Math.max(rCur, rRest);
+      };
+      const rad00 = sampleRad(r0, c0), rad10 = sampleRad(r0, c1);
+      const rad01 = sampleRad(r1, c0), rad11 = sampleRad(r1, c1);
+      const skirtRad = (rad00 * (1 - tx) + rad10 * tx) * (1 - ty) + (rad01 * (1 - tx) + rad11 * tx) * ty;
+
+      // 留出 2.4cm 紧贴自然的手掌/袖口安全厚度（不再把双臂撑得太开）
+      const minRad = skirtRad + 0.024;
+      const curRad = Math.hypot(lx, lz);
+      if (curRad < minRad) {
+        let dirX = lx, dirZ = lz;
+        if (curRad > 1e-4) {
+          dirX /= curRad;
+          dirZ /= curRad;
+        } else {
+          dirX = sideSign * 0.92;
+          dirZ = 0.38;
+        }
+        worldPos.x = hipW.x + dirX * minRad * sc;
+        worldPos.z = hipW.z + dirZ * minRad * sc;
+        return true;
+      }
+      return false;
+    }
+
+    // 全时段双臂避让裙摆（绕肩关节平滑微外展：保留原动画手肘弯曲与姿态，彻底消灭手肘瞬移！）
+    const _autoArmAngle = { left: 0, right: 0 };
+    const _autoSavedQuat = { left: new THREE.Quaternion(), right: new THREE.Quaternion() };
+    const _autoHasSaved = { left: false, right: false };
+    const _autoHandTmp = new THREE.Vector3();
+    const _autoShTmp = new THREE.Vector3();
+    const _autoPushTmp = new THREE.Vector3();
+    const _autoHipTmp = new THREE.Vector3();
+    const _autoAbductQ = new THREE.Quaternion();
+    const _autoAxisTmp = new THREE.Vector3();
+    // 必须在 mixer.update(dt) 之前还原上一帧附加的外展四元数！
+    // 否则当 Three.js PropertyMixer 在循环接缝/静止关键帧处因值未变化而跳过写入骨骼时，外展会连续叠加把双臂顶成 A-Pose！
+    function restorePassiveArmSkirtAvoidance(vrm) {
+      if (!vrm || !vrm.humanoid) return;
+      for (const side of ['left', 'right']) {
+        if (!_autoHasSaved[side]) continue;
+        const upBone = vrm.humanoid.getNormalizedBoneNode(side === 'left' ? 'leftUpperArm' : 'rightUpperArm');
+        if (upBone) upBone.quaternion.copy(_autoSavedQuat[side]);
+        _autoHasSaved[side] = false;
+      }
+    }
+    function applyPassiveArmSkirtAvoidance(vrm, dt) {
+      if (!vrm || !vrm.humanoid || !skirtDrape || !skirtDrape.cage || !skirtDrape.cage.initialized) return;
+      const clampedDt = Math.min(dt, 0.033);
+      const smoothOut = 1 - Math.exp(-clampedDt * 16);
+      const smoothIn = 1 - Math.exp(-clampedDt * 9);
+      const hipNode = vrm.humanoid.getNormalizedBoneNode('hips') || vrm.humanoid.getRawBoneNode?.('hips');
+      if (!hipNode) return;
+      modelRoot.updateMatrixWorld(true);
+      hipNode.getWorldPosition(_autoHipTmp);
+      for (const side of ['left', 'right']) {
+        if (activeArmSide === side && armIkTargetWeight > 0.5) {
+          _autoArmAngle[side] = 0;
+          _autoHasSaved[side] = false;
+          continue;
+        }
+        const upBone = vrm.humanoid.getNormalizedBoneNode(side === 'left' ? 'leftUpperArm' : 'rightUpperArm');
+        const handNode = vrm.humanoid.getNormalizedBoneNode(side === 'left' ? 'leftHand' : 'rightHand');
+        if (!upBone || !handNode) continue;
+        upBone.getWorldPosition(_autoShTmp);
+        handNode.getWorldPosition(_autoHandTmp);
+        _autoPushTmp.copy(_autoHandTmp);
+
+        const sideSign = side === 'left' ? 1 : -1;
+        const hit = pushHandOutOfSkirt(_autoPushTmp, sideSign, _autoHipTmp);
+        let targetAngle = 0;
+        if (hit) {
+          const vCur = _ikDir1.subVectors(_autoHandTmp, _autoShTmp).normalize();
+          const vDes = _ikDir2.subVectors(_autoPushTmp, _autoShTmp).normalize();
+          targetAngle = Math.min(0.20, vCur.angleTo(vDes));
+        }
+        const rate = targetAngle >= _autoArmAngle[side] ? smoothOut : smoothIn;
+        _autoArmAngle[side] += (targetAngle - _autoArmAngle[side]) * rate;
+
+        if (_autoArmAngle[side] > 0.002) {
+          _autoSavedQuat[side].copy(upBone.quaternion);
+          _autoHasSaved[side] = true;
+          // 始终沿角色正前向 (+Z) 轴向外侧优雅外展肩关节，手肘与手腕完全保持原动画自然姿态
+          _autoAxisTmp.set(0, 0, sideSign > 0 ? 1 : -1);
+          _autoAbductQ.setFromAxisAngle(_autoAxisTmp, _autoArmAngle[side]);
+          applyWorldDeltaRotationToBone(upBone, _autoAbductQ, 1.0);
+        }
+      }
+    }
+
+    const _capTmpA = new THREE.Vector3(), _capTmpB = new THREE.Vector3(), _capTmpC = new THREE.Vector3();
+    function updateSkirtDrape(dt) {
+      if (!skirtDrape || !currentVrm || !skirtDrape.cage.initialized) return;
+      const h = currentVrm.humanoid;
+      if (!h) return;
+      const physDt = Math.min(dt || 0.016, 0.025);
+      const raw = (n) => h.getRawBoneNode?.(n) || h.getNormalizedBoneNode(n);
+      modelRoot.updateMatrixWorld(true);
+      const sc = modelRoot.scale.x || 1.0;
+      const hipNode = raw('hips');
+      if (!hipNode) return;
+      const hipW = skirtDrape.u.hip.value;
+      hipNode.getWorldPosition(hipW);
+      skirtDrape.u.scale.value = sc;
+
+      const toLocal = (node, out) => {
+        if (!node) return false;
+        node.getWorldPosition(out);
+        out.sub(hipW).divideScalar(sc);
+        return true;
+      };
+
+      // 严格遵循「腿 > 裙子 > 手」：裙子 XPBD 仅受双腿碰撞与手拨风力驱动，不再被手反向推变形！
+      const capsules = [];
+      let anyLegActive = (legIkWeight.left > 0.01 || legIkWeight.right > 0.01);
+
+      for (const side of ['left', 'right']) {
+        const up = raw(side + 'UpperLeg'), lo = raw(side + 'LowerLeg'), ft = raw(side + 'Foot');
+        if (toLocal(up, _capTmpA) && toLocal(lo, _capTmpB)) {
+          const dTh = _capTmpB.clone().sub(_capTmpA).normalize();
+          const thAng = Math.acos(THREE.MathUtils.clamp(-dTh.y, -1, 1));
+          const lifted = thAng > 0.22;
+          if (lifted) anyLegActive = true;
+          capsules.push({
+            ax: _capTmpA.x, ay: _capTmpA.y, az: _capTmpA.z,
+            bx: _capTmpB.x, by: _capTmpB.y, bz: _capTmpB.z,
+            r: lifted ? 0.088 : 0.066,
+            preferUp: lifted
+          });
+          if (toLocal(ft, _capTmpC)) {
+            const dSh = _capTmpC.clone().sub(_capTmpB).normalize();
+            const shinForward = lifted && dSh.z > 0.15;
+            capsules.push({
+              ax: _capTmpB.x, ay: _capTmpB.y, az: _capTmpB.z,
+              bx: _capTmpC.x, by: _capTmpC.y, bz: _capTmpC.z,
+              r: lifted ? 0.072 : 0.052,
+              preferUp: shinForward || lifted
+            });
+          }
+        }
+      }
+
+      const sStiff = 62, sDamp = 4.8;
+      skirtSwayVelX += (-skirtSwayX * sStiff - skirtSwayVelX * sDamp) * physDt;
+      skirtSwayVelZ += (-skirtSwayZ * sStiff - skirtSwayVelZ * sDamp) * physDt;
+      skirtSwayX = Math.max(-1.2, Math.min(1.2, skirtSwayX + skirtSwayVelX * physDt));
+      skirtSwayZ = Math.max(-1.0, Math.min(1.0, skirtSwayZ + skirtSwayVelZ * physDt));
+      if (Math.abs(skirtSwayX) + Math.abs(skirtSwayZ) > 0.02) anyLegActive = true;
+
+      stepSkirtCageXPBD(skirtDrape.cage, physDt, capsules, skirtSwayX, skirtSwayZ, anyLegActive);
+    }
+    // ---- 角度驱动的高抬腿（Sol 审查批准）----
+    // θ = 大腿抬升角（0=自然下垂，90=水平），φ = 膝弯角（0=伸直）
+    const _legFwd = new THREE.Vector3(0, 0, 1), _legUp = new THREE.Vector3(0, 1, 0), _legRight = new THREE.Vector3(1, 0, 0);
+    function getLegFrame() {
+      const q = new THREE.Quaternion();
+      (typeof modelRoot !== 'undefined' ? modelRoot : camera).getWorldQuaternion(q);
+      _legFwd.set(0, 0, 1).applyQuaternion(q); _legFwd.y = 0;
+      if (_legFwd.lengthSq() < 1e-8) _legFwd.set(0, 0, 1); else _legFwd.normalize();
+      _legRight.set(1, 0, 0).applyQuaternion(q); _legRight.y = 0;
+      if (_legRight.lengthSq() < 1e-8) _legRight.set(1, 0, 0); else _legRight.normalize();
+      return true;
+    }
+    function captureLegPress(side) {
+      const h = currentVrm?.humanoid; if (!h) return null;
+      const up = h.getNormalizedBoneNode(side === 'left' ? 'leftUpperLeg' : 'rightUpperLeg');
+      const lo = h.getNormalizedBoneNode(side === 'left' ? 'leftLowerLeg' : 'rightLowerLeg');
+      const ft = h.getNormalizedBoneNode(side === 'left' ? 'leftFoot' : 'rightFoot');
+      if (!up || !lo || !ft) return null;
+      getLegFrame();
+      const hip = up.getWorldPosition(new THREE.Vector3());
+      const knee = lo.getWorldPosition(new THREE.Vector3());
+      const ankle = ft.getWorldPosition(new THREE.Vector3());
+      const v1 = knee.clone().sub(hip), v2 = ankle.clone().sub(knee);
+      const l1 = Math.max(0.02, v1.length()), l2 = Math.max(0.02, v2.length());
+      const theta = Math.atan2(v1.dot(_legFwd), -v1.dot(_legUp));
+      const phi = v1.angleTo(v2);
+      return { theta, phi, l1, l2, hip, restFoot: ankle.clone() };
+    }
+    let tactileMode = 'none'; // 'none' | 'hair' | 'cheek' | 'arm_left' | 'arm_right' | 'torso' | 'leg_left' | 'leg_right' | 'soft' | 'pending'
+    let touchStartX = 0, touchStartY = 0, touchLastX = 0, touchLastY = 0;
+    let touchDragged = false;
+    let touchLastParticleAt = 0;
+    let touchPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+    const touchStartWorld = new THREE.Vector3();
+    const _touchRay = new THREE.Raycaster();
+    const _touchNdc = new THREE.Vector2();
+    const _touchHit = new THREE.Vector3();
+    const _headWorldTmp = new THREE.Vector3();
+
+    function projectScreenToHeadPlane(clientX, clientY, outVec) {
+      _touchNdc.set(
+        (clientX / Math.max(1, window.innerWidth)) * 2 - 1,
+        -(clientY / Math.max(1, window.innerHeight)) * 2 + 1
+      );
+      _touchRay.setFromCamera(_touchNdc, camera);
+      return _touchRay.ray.intersectPlane(touchPlane, outVec);
+    }
+
+    function setupTactilePhysics(vrm) {
+      handColliderNode.position.set(0, -999, 0);
+      handColliderInjected = false;
+      pinchActive = false;
+      pinchCurDelta.set(0, 0, 0);
+      pinchTargetDelta.set(0, 0, 0);
+      pinchVel.set(0, 0, 0);
+      cheekPinchUniforms.uPinchRadius.value = 0;
+
+      // 1. Inject GPU world-space Gaussian soft-body cheek-pinch shader into face materials
+      const patchedMats = new Set();
+      vrm.scene.traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return;
+        const n = (obj.name || '').toLowerCase();
+        const pn = (obj.parent?.name || '').toLowerCase();
+        const isFace = n === 'body' || pn === 'body' || n.includes('face') || pn.includes('face') || n.includes('head');
+        if (!isFace) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          if (!mat || patchedMats.has(mat)) continue;
+          patchedMats.add(mat);
+          const prevCompile = mat.onBeforeCompile;
+          mat.onBeforeCompile = (shader, rendererRef) => {
+            if (prevCompile) prevCompile(shader, rendererRef);
+            shader.uniforms.uPinchOrigin = cheekPinchUniforms.uPinchOrigin;
+            shader.uniforms.uPinchDelta = cheekPinchUniforms.uPinchDelta;
+            shader.uniforms.uPinchRadius = cheekPinchUniforms.uPinchRadius;
+            shader.uniforms.uHeadCenter = cheekPinchUniforms.uHeadCenter;
+            shader.uniforms.uModelScale = cheekPinchUniforms.uModelScale;
+            shader.vertexShader =
+              'uniform vec3 uPinchOrigin;\nuniform vec3 uPinchDelta;\nuniform float uPinchRadius;\nuniform vec3 uHeadCenter;\nuniform float uModelScale;\n' +
+              shader.vertexShader.replace(
+                '#include <project_vertex>',
+                `vec4 mvPosition = vec4( transformed, 1.0 );
+                #ifdef USE_INSTANCING
+                  mvPosition = instanceMatrix * mvPosition;
+                #endif
+                vec4 wpPinch = modelMatrix * mvPosition;
+                if (uPinchRadius > 0.0001) {
+                  float pDistXY = length(wpPinch.xy - uPinchOrigin.xy);
+                  float pDistZ = abs(wpPinch.z - uPinchOrigin.z);
+                  float pT = clamp(1.0 - pDistXY / uPinchRadius, 0.0, 1.0) * clamp(1.0 - pDistZ / (uPinchRadius * 2.2), 0.0, 1.0);
+                  float pW = pT * pT * (3.0 - 2.0 * pT);
+                  // Lock eyes, nose & mouth (centerline & upper eye band stay 100% anchored!)
+                  float sideMask = smoothstep(0.026 * uModelScale, 0.052 * uModelScale, abs(wpPinch.x - uHeadCenter.x));
+                  float eyeMask = smoothstep(uHeadCenter.y + 0.036 * uModelScale, uHeadCenter.y + 0.010 * uModelScale, wpPinch.y);
+                  wpPinch.xyz += uPinchDelta * (pW * sideMask * eyeMask);
+                }
+                mvPosition = viewMatrix * wpPinch;
+                gl_Position = projectionMatrix * mvPosition;`
+              );
+          };
+          mat.customProgramCacheKey = () => (mat.uuid + '_cheekpinch_v2');
+          mat.needsUpdate = true;
+        }
+      });
+
+      // 2. Inject dynamic mouse-following SpringBone sphere collider into hair/twintail/ear/ribbon joints
+      try {
+        const sbm = vrm.springBoneManager;
+        const existingCols = sbm ? Array.from(sbm.colliders || []) : [];
+        const sphereCol = existingCols.find(c => c?.shape && typeof c.shape.radius === 'number');
+        if (sbm && sphereCol) {
+          const ColCtor = sphereCol.constructor;
+          const ShapeCtor = sphereCol.shape.constructor;
+          const handShape = new ShapeCtor({ radius: 0.090, offset: new THREE.Vector3(0, 0, 0) });
+          const handCol = new ColCtor(handShape);
+          handColliderNode.add(handCol);
+          const handGroup = { colliders: [handCol], name: '__hand_rub_group__' };
+          // Attach hand collider to ALL SpringBone joints & tune breast joints to be lively and bouncy!
+          breastBones.length = 0;
+          breastRootBones.length = 0;
+          breastX = breastY = breastZ = 0;
+          breastVelX = breastVelY = breastVelZ = 0;
+          breastTargetX = breastTargetY = 0;
+          breastDirty = false;
+
+          // Collect top-level breast root bones (e.g. Breast_L / Breast_R) across the ENTIRE skeleton,
+          // even when VRM secondaryAnimation only puts child bones (.001/.002) into SpringBone!
+          const isBreastName = (nm) => /(breast|bust|mune|oppai)/i.test(nm || '');
+          vrm.scene.traverse((obj) => {
+            if (!obj.isBone && obj.type !== 'Bone' && obj.type !== 'Object3D') return;
+            if (!isBreastName(obj.name)) return;
+            const parentIsBreast = obj.parent && isBreastName(obj.parent.name);
+            if (!parentIsBreast) {
+              const nl = (obj.name || '').toLowerCase();
+              const side = (nl.includes('_l') || nl.includes('.l') || nl.includes('left')) ? -1
+                : ((nl.includes('_r') || nl.includes('.r') || nl.includes('right')) ? 1 : 0);
+              breastRootBones.push({
+                bone: obj,
+                restPos: obj.position.clone(),
+                restQuat: obj.quaternion.clone(),
+                restScale: obj.scale.clone(),
+                side
+              });
+            }
+          });
+
+          for (const joint of (sbm.joints || [])) {
+            const bn = (joint.bone?.name || '').toLowerCase();
+            // 不把大号手部碰撞球挂到裙摆/围裙 SpringBone 上（裙摆由 XPBD 独家控制，彻底防止拖胸/过腰把裙子撞飞！）
+            if (Array.isArray(joint.colliderGroups) && !bn.includes('skirt') && !bn.includes('apron')) {
+              joint.colliderGroups.push(handGroup);
+            }
+            if (isBreastName(bn)) {
+              joint.settings.stiffness = Math.min(joint.settings.stiffness || 1.0, 0.42);
+              joint.settings.dragForce = Math.min(joint.settings.dragForce || 0.6, 0.20);
+              joint.settings.hitRadius = Math.max(joint.settings.hitRadius || 0.015, 0.024);
+              if (joint.bone && !breastBones.includes(joint.bone)) breastBones.push(joint.bone);
+            }
+          }
+          handColliderInjected = true;
+        }
+      } catch {}
+    }
+
+    function detectFaceTactileZone(clientX, clientY) {
+      if (!currentVrm) return 'none';
+      const headP = projectBone2D(currentVrm, 'head', _hitP1);
+      const hipsP = projectBone2D(currentVrm, 'hips', _hitP2);
+      if (!headP || !hipsP) return 'none';
+      const torsoPx = Math.max(40, Math.hypot(headP.x - hipsP.x, headP.y - hipsP.y));
+      const headR = torsoPx * 0.38;
+      const headCx = headP.x;
+      const headCy = headP.y - headR * 0.38;
+      const dx = clientX - headCx;
+      const dy = clientY - headCy;
+      const dist = Math.hypot(dx, dy);
+
+      // Cheek zone: strictly below eyes, expanded inward toward nose & downward to jaw
+      if (dy >= headR * 0.24 && dy <= headR * 0.72 && Math.abs(dx) >= headR * 0.14 && Math.abs(dx) <= headR * 0.66) {
+        return dx < 0 ? 'cheek_left' : 'cheek_right';
+      }
+      // Hair / top of head / side twintails zone (strictly above eye line, or outer hair sides)
+      if ((dist <= headR * 1.28 && dy <= -headR * 0.02) || (Math.abs(dx) > headR * 0.62 && dist <= headR * 1.35)) {
+        return 'hair';
+      }
+
+      // 1. Wide chest zone FIRST so touching outer bust never gets hijacked by elbows!
+      for (const br of breastRootBones) {
+        br.bone.getWorldPosition(_projTmp);
+        _projTmp.project(camera);
+        const bx = (_projTmp.x * 0.5 + 0.5) * window.innerWidth;
+        const by = (-_projTmp.y * 0.5 + 0.5) * window.innerHeight;
+        if (Math.hypot(clientX - bx, clientY - by) <= torsoPx * 0.36) {
+          return 'chest';
+        }
+      }
+      const neckP = projectBone2D(currentVrm, 'neck', _hitP1);
+      const spineP = projectBone2D(currentVrm, 'spine', _hitP2);
+      if (neckP && spineP && distToSegment(clientX, clientY, neckP.x, neckP.y, spineP.x, spineP.y) <= torsoPx * 0.44) {
+        return 'chest';
+      }
+
+      // 2. Hand/wrist ONLY for Arm IK (strictly excludes elbows!)
+      for (const [lowerName, handName, tag] of [
+        ['leftLowerArm', 'leftHand', 'arm_left'],
+        ['rightLowerArm', 'rightHand', 'arm_right']
+      ]) {
+        const pLower = projectBone2D(currentVrm, lowerName, _hitP1);
+        const pHand = projectBone2D(currentVrm, handName, _hitP2);
+        if (pHand) {
+          // Wrist segment starts 72% down the forearm toward the hand -> elbow is completely excluded!
+          const wx = pLower ? (pLower.x * 0.28 + pHand.x * 0.72) : pHand.x;
+          const wy = pLower ? (pLower.y * 0.28 + pHand.y * 0.72) : pHand.y;
+          if (distToSegment(clientX, clientY, wx, wy, pHand.x, pHand.y) <= torsoPx * 0.15) {
+            return tag;
+          }
+        }
+      }
+
+      // 3. Lower leg / foot triggers clamped 2-Bone Leg IK; thighs / skirt / tail trigger SpringBone brushing!
+      const bodyCapsules = [
+        ['leftLowerLeg', 'leftFoot', torsoPx * 0.22, 'leg_left'],
+        ['rightLowerLeg', 'rightFoot', torsoPx * 0.22, 'leg_right'],
+        ['leftUpperLeg', 'leftLowerLeg', torsoPx * 0.24, 'soft'],
+        ['rightUpperLeg', 'rightLowerLeg', torsoPx * 0.24, 'soft']
+      ];
+      for (const [b1, b2, radius, tag] of bodyCapsules) {
+        const p1 = projectBone2D(currentVrm, b1, _hitP1);
+        const p2 = projectBone2D(currentVrm, b2, _hitP2);
+        if (p1 && p2 && distToSegment(clientX, clientY, p1.x, p1.y, p2.x, p2.y) <= radius) {
+          return tag;
+        }
+      }
+      // Also catch tail / wide skirt area below hips for SpringBone brushing!
+      if (Math.abs(clientX - hipsP.x) <= torsoPx * 0.72 && clientY >= hipsP.y - torsoPx * 0.1 && clientY <= hipsP.y + torsoPx * 1.15) {
+        return 'soft';
+      }
+      return 'other';
+    }
+
+    const DRAG_VOICE_LINES = {
+      hair: [
+        '唔嗯…头发要被揉乱啦~',
+        '呼呼…摸头好舒服，再来一点~',
+        '诶嘿~ 别把人家发型揉成鸡窝啦！',
+        '嗯哼~ 这样摸头会犯困的哦~'
+      ],
+      cheek: [
+        '呜哇！脸要被扯变形啦！',
+        '唔唔…松手啦，脸颊好痛哦！',
+        '干嘛老捏我脸，又不是年糕！',
+        '呜…再扯就要变大饼脸啦！'
+      ],
+      arm: [
+        '呀，牵手就牵手，别乱甩嘛~',
+        '诶？要带我去哪里玩呀？',
+        '喂喂，轻点拉我的手啦~',
+        '嘻嘻，你的手暖暖的呢~'
+      ],
+      leg: [
+        '喂！突然抓我脚干嘛啦！',
+        '呀！会站不稳摔倒的！',
+        '快放下啦！坏蛋！',
+        '再抬我脚我就要踢人了哦！'
+      ],
+      chest: [
+        '呀啊！你手往哪儿放呢！',
+        '变态！快拿开啦！',
+        '呜哇！别突然乱碰那里啊！',
+        '哼！再这样我要生气了哦！'
+      ],
+      soft: [
+        '呀！别乱拽人家尾巴和裙子啦！',
+        '呜…那里很敏感的，快停手！',
+        '喂！裙摆被你弄乱啦！',
+        '讨厌，别老是逗人家嘛~'
+      ]
+    };
+    const lastDragLineByZone = {};
+    let dragVoiceTriggered = false;
+    let lastDragVoiceAt = 0;
+    let lastDragZone = '';
+
+    function triggerDragVoiceReaction(mode) {
+      if (dragVoiceTriggered) return;
+      const zone = (mode === 'arm_left' || mode === 'arm_right') ? 'arm'
+        : ((mode === 'leg_left' || mode === 'leg_right') ? 'leg' : mode);
+      const now = Date.now();
+      const cooldown = (zone === lastDragZone) ? 2400 : 650;
+      if (now - lastDragVoiceAt < cooldown) return;
+      const pool = DRAG_VOICE_LINES[zone];
+      if (!pool || pool.length === 0) return;
+      const prev = lastDragLineByZone[zone];
+      const candidates = pool.length > 1 ? pool.filter(s => s !== prev) : pool;
+      const line = candidates[Math.floor(Math.random() * candidates.length)];
+      lastDragLineByZone[zone] = line;
+      dragVoiceTriggered = true;
+      lastDragVoiceAt = now;
+      lastDragZone = zone;
+      // 立即叠加弹出触摸气泡（同种触摸气泡已在队列中时不再重复叠出），同时语音空闲时同步播报
+      const shown = window.__showPokeBubble?.(line, true, 'drag_' + zone);
+      if (shown && !isPlayingAudio) {
+        window.chrome?.webview?.postMessage({ type: 'pokeSpeak', text: line });
+      }
+    }
+
+    window.__onTouchStart = (clientX, clientY) => {
+      if (!currentVrm || window.__petState.editing) return;
+      touchStartX = touchLastX = clientX;
+      touchStartY = touchLastY = clientY;
+      touchDragged = false;
+      dragVoiceTriggered = false;
+      lastActivityAt = performance.now();
+
+      const zone = detectFaceTactileZone(clientX, clientY);
+      const camDir = new THREE.Vector3();
+      camera.getWorldDirection(camDir);
+
+      if (zone === 'cheek_left' || zone === 'cheek_right' || zone === 'hair') {
+        const isCheek = zone === 'cheek_left' || zone === 'cheek_right';
+        tactileMode = isCheek ? 'cheek' : 'hair';
+        pinchSide = zone === 'cheek_left' ? -1 : (zone === 'cheek_right' ? 1 : 0);
+        const headNode = currentVrm.humanoid?.getNormalizedBoneNode('head');
+        if (headNode) {
+          headNode.getWorldPosition(_headWorldTmp);
+          const surfaceOffset = isCheek ? 0.055 * modelRoot.scale.x : 0.02 * modelRoot.scale.x;
+          const planePt = _headWorldTmp.clone().addScaledVector(camDir, -surfaceOffset);
+          touchPlane.setFromNormalAndCoplanarPoint(camDir.clone().negate(), planePt);
+          if (projectScreenToHeadPlane(clientX, clientY, touchStartWorld)) {
+            if (isCheek) {
+              pinchOriginLocal.copy(touchStartWorld);
+              headNode.worldToLocal(pinchOriginLocal);
+              cheekPinchUniforms.uPinchOrigin.value.copy(touchStartWorld);
+              cheekPinchUniforms.uPinchRadius.value = 0.045 * modelRoot.scale.x;
+              pinchActive = true;
+              pinchTargetDelta.set(0, 0, 0);
+            } else if (zone === 'hair') {
+              handColliderNode.position.copy(touchStartWorld);
+            }
+          }
+        }
+      } else if (zone === 'arm_left' || zone === 'arm_right') {
+        tactileMode = zone;
+        activeArmSide = zone === 'arm_left' ? 'left' : 'right';
+        const handNode = currentVrm.humanoid?.getNormalizedBoneNode(activeArmSide === 'left' ? 'leftHand' : 'rightHand');
+        if (handNode) {
+          handNode.getWorldPosition(_headWorldTmp);
+          touchPlane.setFromNormalAndCoplanarPoint(camDir.clone().negate(), _headWorldTmp);
+          armIkTargetWorld.copy(_headWorldTmp);
+          armIkCurWorld.copy(_headWorldTmp);
+          if (projectScreenToHeadPlane(clientX, clientY, touchStartWorld)) {
+            armGrabOffset.subVectors(_headWorldTmp, touchStartWorld);
+          } else {
+            armGrabOffset.set(0, 0, 0);
+          }
+        }
+      } else if (zone === 'leg_left' || zone === 'leg_right') {
+        tactileMode = zone;
+        activeLegSide = zone === 'leg_left' ? 'left' : 'right';
+        const side = activeLegSide;
+        const press = captureLegPress(side);
+        if (press) {
+          legPress[side] = press;
+          touchPlane.setFromNormalAndCoplanarPoint(camDir.clone().negate(), press.restFoot);
+          legRestFootWorld.copy(press.restFoot);
+          legIkTargetWorld[side].copy(press.restFoot);
+          legIkCurWorld[side].copy(press.restFoot);
+          if (projectScreenToHeadPlane(clientX, clientY, touchStartWorld)) {
+            legGrabOffset.subVectors(press.restFoot, touchStartWorld);
+          } else {
+            legGrabOffset.set(0, 0, 0);
+          }
+          // 左右互斥：另一侧目标清零（其权重按 6.5/s 平滑回落，不会把旧权重套到新腿）
+          legIkTargetWeight[side === 'left' ? 'right' : 'left'] = 0;
+          legIkTargetWeight[side] = 1.0;
+        }
+      } else if (zone === 'chest' || zone === 'soft') {
+        tactileMode = zone;
+        const refBone = (zone === 'chest' && breastRootBones.length > 0)
+          ? breastRootBones[0].bone
+          : ((zone === 'chest' && breastBones.length > 0)
+            ? breastBones[0]
+            : currentVrm.humanoid?.getNormalizedBoneNode(zone === 'chest' ? 'chest' : 'hips'));
+        if (refBone) {
+          refBone.getWorldPosition(_headWorldTmp);
+          const offsetZ = zone === 'chest' ? 0.03 * modelRoot.scale.x : 0.08 * modelRoot.scale.x;
+          const planePt = _headWorldTmp.clone().addScaledVector(camDir, -offsetZ);
+          touchPlane.setFromNormalAndCoplanarPoint(camDir.clone().negate(), planePt);
+          if (projectScreenToHeadPlane(clientX, clientY, touchStartWorld)) {
+            handColliderNode.position.copy(touchStartWorld);
+          }
+        }
+      } else {
+        tactileMode = 'pending';
+      }
+    };
+
+    window.__onTouchMove = (clientX, clientY) => {
+      if (!currentVrm || window.__petState.editing || tactileMode === 'none') return;
+      const dx = clientX - touchLastX;
+      const dy = clientY - touchLastY;
+      touchLastX = clientX;
+      touchLastY = clientY;
+      lastActivityAt = performance.now();
+
+      const dragDist = Math.hypot(clientX - touchStartX, clientY - touchStartY);
+      if (dragDist >= 5) {
+        touchDragged = true;
+      }
+      if (!touchDragged) return;
+      if (dragDist >= 18 && tactileMode !== 'pending') {
+        triggerDragVoiceReaction(tactileMode);
+      }
+
+      if (tactileMode === 'hair') {
+        // Move SpringBone hand collider to physically part & sway hair/twintails!
+        if (projectScreenToHeadPlane(clientX, clientY, _touchHit)) {
+          handColliderNode.position.lerp(_touchHit, 0.72);
+        }
+        // Inject mouse drag velocity into head spring so head rocks naturally under your hand
+        rubVelZ += Math.max(-1.8, Math.min(1.8, -dx * 0.032));
+        rubVelY += Math.max(-1.8, Math.min(1.8, dx * 0.026));
+        rubTargetX = 0.08; // gently lean into headpat
+        currentEmotion = 'joy';
+        const now = performance.now();
+        if (now - touchLastParticleAt > 240) {
+          touchLastParticleAt = now;
+          spawnPokeParticles('head', clientX, clientY);
+        }
+      } else if (tactileMode === 'cheek' && pinchActive) {
+        if (projectScreenToHeadPlane(clientX, clientY, _touchHit)) {
+          const raw = _touchHit.clone().sub(touchStartWorld);
+          // Outward-only clamp: never allow pushing cheek inward (concave)!
+          if (pinchSide < 0 && raw.x > 0) raw.x = 0;
+          if (pinchSide > 0 && raw.x < 0) raw.x = 0;
+          if (raw.z < 0) raw.z = 0;
+          const maxStretch = 0.032 * modelRoot.scale.x;
+          if (raw.length() > maxStretch) raw.setLength(maxStretch);
+          pinchTargetDelta.copy(raw);
+          // Gentle head follow along outward pull only
+          const effDx = pinchSide < 0 ? Math.min(0, clientX - touchStartX) : Math.max(0, clientX - touchStartX);
+          rubTargetY = Math.max(-0.12, Math.min(0.12, effDx * 0.0012));
+          rubTargetZ = Math.max(-0.08, Math.min(0.08, -effDx * 0.0008));
+          rubTargetX = Math.max(-0.06, Math.min(0.06, (clientY - touchStartY) * 0.0006));
+          currentEmotion = 'sadness';
+        }
+      } else if (tactileMode === 'arm_left' || tactileMode === 'arm_right') {
+        if (projectScreenToHeadPlane(clientX, clientY, _touchHit)) {
+          armIkTargetWorld.copy(_touchHit).add(armGrabOffset);
+          const sc = modelRoot.scale.x;
+          // Anatomical arm limits relative to shoulder (prevents awkward twisting/over-reach!)
+          const shBone = currentVrm.humanoid?.getNormalizedBoneNode(activeArmSide === 'left' ? 'leftUpperArm' : 'rightUpperArm');
+          if (shBone) {
+            shBone.getWorldPosition(_chestPosTmp);
+            const sideSign = activeArmSide === 'left' ? 1 : -1;
+            let dx = armIkTargetWorld.x - _chestPosTmp.x;
+            let dy = armIkTargetWorld.y - _chestPosTmp.y;
+            // Outward max 34cm, inward toward center strictly capped at 6cm (never clips into chest/torso!)
+            if (sideSign > 0) dx = Math.max(-0.06 * sc, Math.min(0.34 * sc, dx));
+            else dx = Math.max(-0.34 * sc, Math.min(0.06 * sc, dx));
+            // Down max 42cm, up max 26cm above shoulder
+            dy = Math.max(-0.42 * sc, Math.min(0.26 * sc, dy));
+            armIkTargetWorld.x = _chestPosTmp.x + dx;
+            armIkTargetWorld.y = _chestPosTmp.y + dy;
+          }
+          // Push target smoothly FORWARD (+Z) when near torso so forearm/hand never clips through chest!
+          const chestNode = currentVrm.humanoid?.getNormalizedBoneNode('chest');
+          if (chestNode) {
+            chestNode.getWorldPosition(_chestPosTmp);
+            const horizToChest = Math.abs(armIkTargetWorld.x - _chestPosTmp.x);
+            const chestHalfW = 0.24 * sc;
+            if (horizToChest < chestHalfW) {
+              const fwdFactor = 1.0 - horizToChest / chestHalfW;
+              armIkTargetWorld.z = Math.max(armIkTargetWorld.z, _chestPosTmp.z + (0.16 + 0.08 * fwdFactor) * sc);
+            }
+          }
+          // 严格遵守「腿 > 裙子 > 手」：手部目标主动避让当前实时裙摆外表面（含被腿撑开后的实时裙面）！
+          pushHandOutOfSkirt(armIkTargetWorld, activeArmSide === 'left' ? 1 : -1);
+          armIkTargetWeight = 1.0;
+          // Keep upper torso upright during arm drag (prevents unwanted waist/chest leaning!)
+          torsoTargetX = 0;
+          torsoTargetY = 0;
+          torsoTargetZ = 0;
+          currentEmotion = 'joy';
+        }
+      } else if (tactileMode === 'leg_left' || tactileMode === 'leg_right') {
+        if (projectScreenToHeadPlane(clientX, clientY, _touchHit)) {
+          const side = tactileMode === 'leg_left' ? 'left' : 'right';
+          const press = legPress[side];
+          const sc = modelRoot.scale.x || 1;
+          if (press) {
+            const rawPos = _touchHit.clone().add(legGrabOffset);
+            // 抬升比例 r 与平滑曲线 s（Sol 批准的姿态曲线）
+            const liftCap = LEG.liftCap * sc;
+            const r = Math.max(0, Math.min(1, (rawPos.y - press.restFoot.y) / Math.max(1e-4, liftCap)));
+            const deg = Math.PI / 180;
+            const smooth = x => { const tt = Math.max(0, Math.min(1, x)); return tt * tt * (3 - 2 * tt); };
+            const thetaTop = LEG.thetaSoft * deg;
+            let theta, phi;
+            if (r <= LEG.rTop) {
+              // 第一段：只抬大腿，小腿保持竖直（随大腿一起转，并略后收 10°·s1）。
+              // φ = θ + 10°·s1 保证从原站姿进入时无跳变（Sol 修正）。
+              const s1 = smooth(r / LEG.rTop);
+              theta = press.theta + (thetaTop - press.theta) * s1;
+              phi = theta + 10 * deg * s1;
+            } else {
+              // 第二段：大腿到顶后保持，小腿再往前抬（屈膝 125° → 15°）
+              const s2 = smooth((r - LEG.rTop) / (1 - LEG.rTop));
+              theta = thetaTop;
+              const phiHold = thetaTop + 10 * deg;
+              phi = phiHold + (LEG.phiEnd * deg - phiHold) * s2;
+            }
+            theta = Math.max(0, Math.min(LEG.thetaHard * deg, theta));
+            phi = Math.max(0, Math.min(LEG.phiHard * deg, phi));
+            getLegFrame();
+            const sideSign = side === 'left' ? 1 : -1;
+            let dx = rawPos.x - press.restFoot.x;
+            const outCap = LEG.lateralOut * sc, inCap = LEG.lateralIn * sc;
+            dx = sideSign > 0 ? Math.max(-inCap, Math.min(outCap, dx)) : Math.max(-outCap, Math.min(inCap, dx));
+            // 由 θ/φ 在矢状面解析出脚目标（不再用固定 z 系数硬凑）
+            const fwd = press.l1 * Math.sin(theta) + press.l2 * Math.sin(theta - phi);
+            const drop = press.l1 * Math.cos(theta) + press.l2 * Math.cos(theta - phi);
+            const target = press.hip.clone()
+              .addScaledVector(_legFwd, fwd)
+              .addScaledVector(_legUp, -drop)
+              .addScaledVector(_legRight, dx);
+            // 与求解器同一可达目标：超出范围按方向夹紧
+            const R = press.l1 + press.l2;
+            const vec = target.clone().sub(press.hip);
+            const d = vec.length();
+            const maxD = R * LEG.reachFactor;
+            const minD = Math.sqrt(press.l1 * press.l1 + press.l2 * press.l2 + 2 * press.l1 * press.l2 * Math.cos(LEG.minReachDeg * deg));
+            if (d > 1e-5) {
+              if (d > maxD) target.copy(press.hip).addScaledVector(vec.normalize(), maxD);
+              else if (d < minD) target.copy(press.hip).addScaledVector(vec.normalize(), minD);
+            }
+            legIkTargetWorld[side].copy(target);
+            legIkTargetWeight[side] = 1.0;
+            currentEmotion = 'anger';
+          }
+        }
+      } else if (tactileMode === 'chest') {
+        // 拖胸仅驱动双胸根骨弹簧（不移动 handColliderNode 乱撞裙摆，也不扭转上半身 spine/chest！）
+        handColliderNode.position.set(0, -999, 0);
+        breastVelX += Math.max(-2.6, Math.min(2.6, dy * 0.045));
+        breastVelY += Math.max(-2.6, Math.min(2.6, dx * 0.045));
+        breastVelZ += Math.max(-2.0, Math.min(2.0, -dx * 0.032));
+        const totalDx = clientX - touchStartX;
+        const totalDy = clientY - touchStartY;
+        breastTargetX = Math.max(-0.16, Math.min(0.16, totalDy * 0.0016));
+        breastTargetY = Math.max(-0.16, Math.min(0.16, totalDx * 0.0016));
+        torsoTargetX = 0; torsoTargetY = 0; torsoTargetZ = 0;
+        currentEmotion = 'surprise';
+      } else if (tactileMode === 'soft') {
+        if (projectScreenToHeadPlane(clientX, clientY, _touchHit)) {
+          handColliderNode.position.lerp(_touchHit, 0.85);
+        }
+        // 拨动裙摆/尾巴时注入柔和布料摆动速度
+        skirtSwayVelX += Math.max(-5.0, Math.min(5.0, dx * 0.085));
+        skirtSwayVelZ += Math.max(-4.5, Math.min(4.5, -dy * 0.075));
+      }
+    };
+
+    window.__onTouchEnd = (clientX, clientY) => {
+      if (!currentVrm) return;
+      const wasDragged = touchDragged;
+      const prevMode = tactileMode;
+      tactileMode = 'none';
+      touchDragged = false;
+
+      // Park SpringBone hand collider away & release all body springs cleanly
+      handColliderNode.position.set(0, -999, 0);
+      rubTargetX = 0; rubTargetY = 0; rubTargetZ = 0;
+      armIkTargetWeight = 0;
+      legIkTargetWeight.left = 0; legIkTargetWeight.right = 0;
+      torsoTargetX = 0; torsoTargetY = 0; torsoTargetZ = 0;
+      breastTargetX = 0; breastTargetY = 0;
+
+      if (pinchActive) {
+        // Release cheek -> elastic underdamped spring snaps back with a cute Q-bounce!
+        pinchActive = false;
+        pinchTargetDelta.set(0, 0, 0);
+      }
+
+      const movedDist = Math.hypot(clientX - touchStartX, clientY - touchStartY);
+      if (wasDragged || movedDist >= 5) {
+        if (prevMode !== 'none' && prevMode !== 'pending') {
+          if (pokeEmotionTimer) clearTimeout(pokeEmotionTimer);
+          pokeEmotionTimer = setTimeout(() => {
+            if (!isPlayingAudio) currentEmotion = 'neutral';
+          }, 1600);
+        }
+        return;
+      }
+
+      // Strictly short stationary click (<5px move) -> normal poke!
+      window.__tryPoke(clientX, clientY);
+    };
+
+    // Ultra-fast (<0.05ms) humanoid bone-capsule hit-test — zero skinned-mesh raycast lag!
+    window.__tryPoke = (clientX, clientY) => {
+      if (!currentVrm || window.__petState.editing) return false;
+      const headP = projectBone2D(currentVrm, 'head', _hitP1);
+      const hipsP = projectBone2D(currentVrm, 'hips', _hitP2);
+      if (!headP || !hipsP) return false;
+
+      // Approximate on-screen torso scale (head-to-hips distance ~ 0.36 of total height)
+      const torsoPx = Math.max(40, Math.hypot(headP.x - hipsP.x, headP.y - hipsP.y));
+      const headR = torsoPx * 0.38;
+      // Head center sits slightly above the head bone pivot
+      const headCx = headP.x, headCy = headP.y - headR * 0.38;
+      if (Math.hypot(clientX - headCx, clientY - headCy) <= headR) {
+        window.__onPoke('head', clientX, clientY);
+        return true;
+      }
+
+      const capsules = [
+        ['neck', 'hips', torsoPx * 0.34, 'body'],
+        ['leftUpperArm', 'leftLowerArm', torsoPx * 0.16, 'body'],
+        ['leftLowerArm', 'leftHand', torsoPx * 0.14, 'body'],
+        ['rightUpperArm', 'rightLowerArm', torsoPx * 0.16, 'body'],
+        ['rightLowerArm', 'rightHand', torsoPx * 0.14, 'body'],
+        ['leftUpperLeg', 'leftLowerLeg', torsoPx * 0.22, 'lower'],
+        ['leftLowerLeg', 'leftFoot', torsoPx * 0.16, 'lower'],
+        ['rightUpperLeg', 'rightLowerLeg', torsoPx * 0.22, 'lower'],
+        ['rightLowerLeg', 'rightFoot', torsoPx * 0.16, 'lower']
+      ];
+
+      for (const [b1, b2, radius, zone] of capsules) {
+        const p1 = projectBone2D(currentVrm, b1, _hitP1);
+        const p2 = projectBone2D(currentVrm, b2, _hitP2);
+        if (p1 && p2 && distToSegment(clientX, clientY, p1.x, p1.y, p2.x, p2.y) <= radius) {
+          window.__onPoke(zone, clientX, clientY);
+          return true;
+        }
+      }
+      return false;
+    };
+
+    let lastPokeZone = '';
+    window.__onPoke = (zone, x, y) => {
+      if (typeof x === 'number' && typeof y === 'number') spawnPokeParticles(zone, x, y);
+      const now = Date.now();
+      const cooldown = (zone === lastPokeZone) ? 1100 : 450;
+      if (now - lastPokeReactionAt < cooldown) return;
+      lastPokeReactionAt = now;
+      lastPokeZone = zone;
+      playTouchReactionVrma(zone);
+      const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+      const dir = Math.random() > 0.5 ? 1 : -1;
+      let pokeLine = '';
+      if (zone === 'head') {
+        currentEmotion = 'joy';
+        activeReaction = { type: 'head', elapsed: 0, duration: 2.4, dir };
+        pokeLine = pick(['诶嘿~ 摸头会变笨的啦！', '嗯嗯，好舒服~', '再摸一下也可以哦~']);
+      } else if (zone === 'lower') {
+        currentEmotion = 'anger';
+        activeReaction = { type: 'lower', elapsed: 0, duration: 2.2, dir };
+        pokeLine = pick(['喂！乱戳哪里呢！', '哼，不理你了！']);
+      } else {
+        currentEmotion = 'surprise';
+        activeReaction = { type: 'body', elapsed: 0, duration: 2.2, dir };
+        pokeLine = pick(['呀！干嘛突然戳我啦！', '别戳啦，痒死了~', '喂，专心干活啦！']);
+      }
+      if (pokeLine) {
+        // 立即叠加弹出气泡（同种触摸气泡已在队列中时不再重复叠出），语音空闲时同步播报
+        const shown = window.__showPokeBubble?.(pokeLine, true, 'poke_' + zone);
+        if (shown && !isPlayingAudio) {
+          window.chrome?.webview?.postMessage({ type: 'pokeSpeak', text: pokeLine });
+        }
+      }
+      if (pokeEmotionTimer) clearTimeout(pokeEmotionTimer);
+      pokeEmotionTimer = setTimeout(() => {
+        if (!isPlayingAudio) currentEmotion = 'neutral';
+      }, 3200);
+    };
+
+    let lastActivityAt = performance.now();
+    // Compatible gaze API called by MainWindow's GazeTimer_Tick
+    window.__l2dMgr = {
+      onDrag(nx, ny) {
+        gazeTargetX = Math.max(-1, Math.min(1, nx));
+        gazeTargetY = Math.max(-1, Math.min(1, ny));
+        lastActivityAt = performance.now();
+      }
+    };
+
+    function applyVrmTransform() {
+      const st = window.__petState;
+      const worldPerPx = 2.0 * Math.tan((camera.fov * Math.PI) / 360) * camera.position.z / Math.max(1, window.innerHeight);
+      modelRoot.position.x = st.x * worldPerPx;
+      modelRoot.position.y = -st.y * worldPerPx;
+      modelRoot.scale.setScalar(st.scale);
+      updateEditBox();
+    }
+    window.__applyPetTransform = applyVrmTransform;
+
+    function computeVrmScreenRect() {
+      if (!currentVrm) return null;
+      const box = new THREE.Box3().setFromObject(modelRoot);
+      if (box.isEmpty()) return null;
+      const corners = [
+        new THREE.Vector3(box.min.x, box.min.y, box.min.z),
+        new THREE.Vector3(box.min.x, box.min.y, box.max.z),
+        new THREE.Vector3(box.min.x, box.max.y, box.min.z),
+        new THREE.Vector3(box.min.x, box.max.y, box.max.z),
+        new THREE.Vector3(box.max.x, box.min.y, box.min.z),
+        new THREE.Vector3(box.max.x, box.min.y, box.max.z),
+        new THREE.Vector3(box.max.x, box.max.y, box.min.z),
+        new THREE.Vector3(box.max.x, box.max.y, box.max.z),
+      ];
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const c of corners) {
+        c.project(camera);
+        const sx = (c.x * 0.5 + 0.5) * window.innerWidth;
+        const sy = (-c.y * 0.5 + 0.5) * window.innerHeight;
+        if (sx < minX) minX = sx;
+        if (sx > maxX) maxX = sx;
+        if (sy < minY) minY = sy;
+        if (sy > maxY) maxY = sy;
+      }
+      return { left: minX, top: minY, width: Math.max(40, maxX - minX), height: Math.max(40, maxY - minY) };
+    }
+
+    function updateEditBox() {
+      const box = document.getElementById('l2d-edit-box');
+      const r = computeVrmScreenRect();
+      if (r) {
+        window.chrome?.webview?.postMessage({ type: 'modelRect', left: r.left, top: r.top, width: r.width, height: r.height });
+      }
+      if (!box) return;
+      if (!window.__petState.editing) {
+        box.style.display = 'none';
+        return;
+      }
+      if (!r) return;
+      box.style.display = 'block';
+      box.style.left = r.left + 'px';
+      box.style.top = r.top + 'px';
+      box.style.width = r.width + 'px';
+      box.style.height = r.height + 'px';
+    }
+
+    // Ported directly from Project AIRI (packages/stage-ui-three/src/composables/vrm/animation.ts)
+    function reAnchorRootPositionTrack(clip, vrm) {
+      const hipNode = vrm.humanoid?.getNormalizedBoneNode('hips');
+      if (!hipNode) return;
+      const defaultHipPos = hipNode.position.clone();
+      const hipsTrack = clip.tracks.find(
+        tr => tr instanceof THREE.VectorKeyframeTrack && tr.name === `${hipNode.name}.position`
+      );
+      if (!(hipsTrack instanceof THREE.VectorKeyframeTrack)) return;
+      const animeHipPos = new THREE.Vector3(hipsTrack.values[0], hipsTrack.values[1], hipsTrack.values[2]);
+      const delta = new THREE.Vector3().subVectors(animeHipPos, defaultHipPos);
+      clip.tracks.forEach((tr) => {
+        if (tr.name.endsWith('.position') && tr instanceof THREE.VectorKeyframeTrack) {
+          for (let i = 0; i < tr.values.length; i += 3) {
+            tr.values[i] -= delta.x;
+            tr.values[i + 1] -= delta.y;
+            tr.values[i + 2] -= delta.z;
+          }
+        }
+      });
+    }
+
+    function setStageLoader(visible, text) {
+      if (visible && text) {
+        window.__showStatusBubble?.(text, 8000);
+      } else if (!visible) {
+        window.__finishStatusBubbles?.();
+      }
+    }
+
+    // ---- Load VRM Model (Project AIRI core.ts pattern, zero T-pose flash + smooth fade-in!) ----
+    async function loadVrm(url) {
+      if (!url) {
+        setStageLoader(false);
+        window.__showSpeechBubble?.('请在设置中选择一个 .vrm 3D 模型！');
+        return;
+      }
+      canvas.style.opacity = '0';
+      setStageLoader(true, '正在加载 3D 模型…');
+      const loader = new GLTFLoader();
+      loader.register((parser) => new VRMLoaderPlugin(parser));
+      try {
+        const gltf = await loader.loadAsync(url);
+        const vrm = gltf.userData.vrm;
+        if (!vrm) throw new Error('文件不是有效的 VRM 模型');
+        setStageLoader(true, '正在准备姿势与光影…');
+        VRMUtils.removeUnnecessaryVertices(gltf.scene);
+        if (VRMUtils.combineSkeletons) VRMUtils.combineSkeletons(gltf.scene);
+        VRMUtils.rotateVRM0(vrm);
+
+        // Downscale oversized 2K/4K VRM textures to 1024px max — cuts RAM/VRAM by up to 16x!
+        const downscaleTex = (tex, maxDim = 1024) => {
+          if (!tex || !tex.image) return;
+          const img = tex.image;
+          const w = img.width || img.naturalWidth || 0;
+          const h = img.height || img.naturalHeight || 0;
+          if (w <= maxDim && h <= maxDim) return;
+          try {
+            const scale = maxDim / Math.max(w, h);
+            const nw = Math.max(64, Math.round(w * scale));
+            const nh = Math.max(64, Math.round(h * scale));
+            const c = document.createElement('canvas');
+            c.width = nw; c.height = nh;
+            const ctx = c.getContext('2d');
+            ctx.drawImage(img, 0, 0, nw, nh);
+            if (typeof img.close === 'function') img.close();
+            tex.image = c;
+            tex.generateMipmaps = false;
+            tex.minFilter = THREE.LinearFilter;
+            tex.needsUpdate = true;
+          } catch {}
+        };
+        const seenTex = new Set();
+        let mtoonMatCount = 0, totalMatCount = 0;
+        vrm.scene.traverse((obj) => {
+          obj.frustumCulled = false;
+          if (obj.isMesh && obj.material) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const mat of mats) {
+              totalMatCount++;
+              if (mat.isMToonMaterial || mat.type === 'MToonMaterial') mtoonMatCount++;
+              for (const k of ['map', 'shadeMultiplyTexture', 'emissiveMap', 'normalMap', 'matcapTexture', 'rimMultiplyTexture', 'outlineWidthMultiplyTexture']) {
+                const t = mat[k];
+                if (t && !seenTex.has(t)) {
+                  seenTex.add(t);
+                  downscaleTex(t, 1024);
+                }
+              }
+            }
+          }
+        });
+
+        // Auto-calibrate lighting: MToon sums lights directly (needs gentle studio rig), PBR divides by PI (needs bright rig)
+        if (mtoonMatCount > 0 && mtoonMatCount >= totalMatCount * 0.4) {
+          keyLight.intensity = 1.12;
+          fillLight.intensity = 0.28;
+          rimLight.intensity = 0.65;
+          hemiLight.intensity = 0.40;
+          ambLight.intensity = 0.18;
+          baseExposure = 0.96;
+          renderer.toneMappingExposure = baseExposure;
+        } else {
+          keyLight.intensity = 2.55;
+          fillLight.intensity = 1.00;
+          rimLight.intensity = 0.95;
+          hemiLight.intensity = 1.30;
+          ambLight.intensity = 0.60;
+          baseExposure = 1.10;
+          renderer.toneMappingExposure = baseExposure;
+        }
+        window.__applySavedLighting?.();
+
+        if (currentVrm) {
+          modelRoot.remove(currentVrm.scene);
+          VRMUtils.deepDispose(currentVrm.scene);
+        }
+        // Keep hidden until idle pose, transform, outfit & shaders are 100% ready (zero T-pose flash!)
+        vrm.scene.visible = false;
+        currentVrm = vrm;
+        modelRoot.add(vrm.scene);
+
+        if (vrm.lookAt) {
+          const proxy = new VRMLookAtQuaternionProxy(vrm.lookAt);
+          proxy.name = 'lookAtQuaternionProxy';
+          vrm.scene.add(proxy);
+          vrm.lookAt.target = lookAtTarget;
+          // Boost Bone lookAt responsiveness so eyeballs visibly & expressively follow cursor
+          const ap = vrm.lookAt.applier;
+          if (ap && ap.type === 'bone') {
+            if (ap.rangeMapHorizontalInner) { ap.rangeMapHorizontalInner.inputMaxValue = 45; ap.rangeMapHorizontalInner.outputScale = Math.max(15, ap.rangeMapHorizontalInner.outputScale || 10); }
+            if (ap.rangeMapHorizontalOuter) { ap.rangeMapHorizontalOuter.inputMaxValue = 45; ap.rangeMapHorizontalOuter.outputScale = Math.max(17, ap.rangeMapHorizontalOuter.outputScale || 10); }
+            if (ap.rangeMapVerticalDown) { ap.rangeMapVerticalDown.inputMaxValue = 38; ap.rangeMapVerticalDown.outputScale = Math.max(12, ap.rangeMapVerticalDown.outputScale || 10); }
+            if (ap.rangeMapVerticalUp) { ap.rangeMapVerticalUp.inputMaxValue = 38; ap.rangeMapVerticalUp.outputScale = Math.max(12, ap.rangeMapVerticalUp.outputScale || 10); }
+          }
+        }
+        if (vrm.springBoneManager) {
+          // Prevent oversized Hips collider spheres from puffing out skirts like a parachute
+          for (const col of (vrm.springBoneManager.colliders || [])) {
+            const pName = (col.parent?.name || '').toLowerCase();
+            if (pName === 'hips' && col.shape?.radius > 0.06) {
+              col.shape.radius = 0.050;
+            }
+          }
+          for (const joint of (vrm.springBoneManager.joints || [])) {
+            const bName = (joint.bone?.name || '').toLowerCase();
+            if (bName.includes('skirt') || bName.includes('apron')) {
+              joint.settings.stiffness = Math.max(joint.settings.stiffness || 1.0, 1.35);
+              joint.settings.dragForce = Math.max(joint.settings.dragForce || 0.5, 0.68);
+              joint.settings.hitRadius = Math.min(joint.settings.hitRadius || 0.015, 0.008);
+            }
+          }
+          vrm.springBoneManager.reset();
+        }
+
+        // Normalize position so model stands neatly centered
+        const box = new THREE.Box3().setFromObject(vrm.scene);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+        baseModelHeight = Math.max(0.5, size.y);
+        baseModelCenterY = center.y;
+        vrm.scene.position.set(-center.x, -box.min.y + 0.15, -center.z);
+        camera.position.set(0, baseModelHeight * 0.62, baseModelHeight * 2.15);
+        camera.lookAt(0, baseModelHeight * 0.56, 0);
+
+        // Load Project AIRI's official mocap idle_loop.vrma with reAnchorRootPositionTrack!
+        let animStatus = '未加载动捕';
+        try {
+          const animLoader = new GLTFLoader();
+          animLoader.register((parser) => new VRMAnimationLoaderPlugin(parser));
+          const animGltf = await animLoader.loadAsync('./idle_loop.vrma');
+          const vrmAnim = animGltf.userData.vrmAnimations?.[0];
+          if (vrmAnim) {
+            const clip = createVRMAnimationClip(vrmAnim, vrm);
+            reAnchorRootPositionTrack(clip, vrm);
+            const headNodeName = vrm.humanoid?.getNormalizedBoneNode('head')?.name;
+            const neckNodeName = vrm.humanoid?.getNormalizedBoneNode('neck')?.name;
+            clip.tracks = clip.tracks.filter(tr => {
+              if (headNodeName && tr.name.startsWith(headNodeName + '.')) return false;
+              if (neckNodeName && tr.name.startsWith(neckNodeName + '.')) return false;
+              return true;
+            });
+            mixer = new THREE.AnimationMixer(vrm.scene);
+            idleAction = mixer.clipAction(clip);
+            idleAction.setLoop(THREE.LoopRepeat, Infinity);
+            idleAction.play();
+            mixer.update(0.016);
+            baseVrmPos.copy(vrm.scene.position);
+            baseFootRef = getLocalFootAnchor(vrm);
+            if (vrm.springBoneManager) {
+          // Prevent oversized Hips collider spheres from puffing out skirts like a parachute
+          for (const col of (vrm.springBoneManager.colliders || [])) {
+            const pName = (col.parent?.name || '').toLowerCase();
+            if (pName === 'hips' && col.shape?.radius > 0.06) {
+              col.shape.radius = 0.050;
+            }
+          }
+          for (const joint of (vrm.springBoneManager.joints || [])) {
+            const bName = (joint.bone?.name || '').toLowerCase();
+            if (bName.includes('skirt') || bName.includes('apron')) {
+              joint.settings.stiffness = Math.max(joint.settings.stiffness || 1.0, 1.35);
+              joint.settings.dragForce = Math.max(joint.settings.dragForce || 0.5, 0.68);
+              joint.settings.hitRadius = Math.min(joint.settings.hitRadius || 0.015, 0.008);
+            }
+          }
+          vrm.springBoneManager.reset();
+        }
+            animStatus = `AIRI 待机`;
+
+            // Load categorized .vrma clips in the BACKGROUND so entrance never stalls on extra motions!
+            reactionClips.length = 0;
+            for (const k of Object.keys(motionPools)) motionPools[k].length = 0;
+            idleExtras = [];
+            const capturedVrm = vrm;
+            const capturedMixer = mixer;
+            const capturedHeadName = headNodeName;
+            const capturedNeckName = neckNodeName;
+            (async () => {
+              let customBaseIdle = null;
+              for (const entry of extraMotionEntries) {
+                if (currentVrm !== capturedVrm) return;
+                try {
+                  const encodedPath = entry.relPath.split('/').map(encodeURIComponent).join('/');
+                  const rGltf = await animLoader.loadAsync('./motions/' + encodedPath);
+                  if (currentVrm !== capturedVrm) return;
+                  const rAnim = rGltf.userData.vrmAnimations?.[0];
+                  if (rAnim) {
+                    const rClip = createVRMAnimationClip(rAnim, capturedVrm);
+                    reAnchorRootPositionTrack(rClip, capturedVrm);
+                    rClip.tracks = rClip.tracks.filter(tr => {
+                      if (capturedHeadName && tr.name.startsWith(capturedHeadName + '.')) return false;
+                      if (capturedNeckName && tr.name.startsWith(capturedNeckName + '.')) return false;
+                      return true;
+                    });
+                    const cat = Object.prototype.hasOwnProperty.call(motionPools, entry.category) ? entry.category : 'special';
+                    const item = { name: entry.relPath, category: cat, clip: rClip };
+                    reactionClips.push(item);
+                    motionPools[cat].push(item);
+                    if (cat === 'idle') {
+                      const fname = item.name.split('/').pop().toLowerCase();
+                      if (fname === 'idle_loop.vrma' && !customBaseIdle) customBaseIdle = item;
+                      else if (rClip.duration >= 0.35) idleExtras.push(item); // 忽略 0 秒静态姿势文件（如 Relax/Sad/Thinking.vrma），防止淡入一帧又弹回造成类 A-Pose 抽搐
+                    }
+                  }
+                } catch {}
+              }
+              if (currentVrm !== capturedVrm) return;
+              if (customBaseIdle && capturedMixer) {
+                idleAction?.stop();
+                idleAction = capturedMixer.clipAction(customBaseIdle.clip);
+                idleAction.setLoop(THREE.LoopRepeat, Infinity);
+                idleAction.play();
+                capturedMixer.update(0.016);
+                baseFootRef = getLocalFootAnchor(capturedVrm);
+              }
+              scheduleNextIdleBreak();
+            })();
+          } else {
+            animStatus = 'VRMA 无动画数据';
+          }
+        } catch (animErr) {
+          animStatus = '动捕加载失败: ' + (animErr?.message || animErr);
+        }
+
+        applyVrmTransform();
+        initVrmOutfitSystem(vrm);
+        setupTactilePhysics(vrm);
+        window.__skirtDrape = setupSkirtDrape(vrm);   // 裙摆包腿（着色器级）
+        window.__applySavedLighting?.();
+
+        // Warm up pose, SpringBones & WebGL shaders BEFORE revealing so entrance is 100% T-pose-free!
+        for (let w = 0; w < 3; w++) {
+          if (mixer) mixer.update(0.016);
+          vrm.update(0.016);
+        }
+        if (baseFootRef) {
+          const curFoot = getLocalFootAnchor(vrm);
+          if (curFoot) {
+            vrm.scene.position.set(
+              baseVrmPos.x + (baseFootRef.x - curFoot.x),
+              baseVrmPos.y + (baseFootRef.y - curFoot.y),
+              baseVrmPos.z + (baseFootRef.z - curFoot.z)
+            );
+          }
+        }
+        try { updateSkirtDrape(0.016); } catch {}
+        vrm.scene.visible = true;
+        try { renderer.render(scene, camera); } catch {}
+        applyVrmTransform();
+        requestAnimationFrame(() => {
+          setStageLoader(false);
+          canvas.style.opacity = '1';
+        });
+        window.__showSpeechBubble?.(`3D VRM 已上线 (${animStatus})~ 按 Alt+Q 跟我聊天吧！`);
+      } catch (err) {
+        setStageLoader(false);
+        canvas.style.opacity = '1';
+        window.__showSpeechBubble?.('VRM 加载失败：' + (err?.message || err));
+      }
+    }
+
+    // ---- Animation Loop (30fps cap for ultra-low GPU usage!) ----
+    const clock = new THREE.Clock();
+    let lastRender = 0;
+    function animate(now) {
+      requestAnimationFrame(animate);
+      // Adaptive FPS: 30fps when active (interacting/talking/editing/rubbing/pinching/IK), 20fps when calm idle
+      const isTactileActive = tactileMode !== 'none' || pinchCurDelta.lengthSq() > 1e-8 || Math.abs(rubHeadZ) > 0.002 || armIkWeight > 0.002 || legIkWeight.left > 0.002 || legIkWeight.right > 0.002 || Math.abs(torsoSpringZ) > 0.002 || (Math.abs(breastX) + Math.abs(breastY) + Math.abs(breastVelX) + Math.abs(breastVelY)) > 0.003;
+      const isActive = Boolean(activeReaction || currentOneShotAction || isPlayingAudio || window.__petState.editing || isTactileActive || (now - lastActivityAt < 3000));
+      const frameInterval = isActive ? 32 : 50;
+      if (now - lastRender < frameInterval) return;
+      lastRender = now;
+      const dt = Math.min(clock.getDelta(), 0.1);
+      const t = clock.elapsedTime;
+
+      if (currentVrm) {
+        // 1. Pre-end smooth crossfade back to idle_loop.vrma (eliminates T-pose flash completely)
+        if (currentOneShotAction && idleAction && currentOneShotClip) {
+          const fadeBackSec = Math.min(0.45, Math.max(0.2, currentOneShotClip.duration * 0.25));
+          if (currentOneShotAction.time >= currentOneShotClip.duration - fadeBackSec || currentOneShotAction.paused) {
+            idleAction.enabled = true;
+            idleAction.setEffectiveTimeScale(1);
+            idleAction.setEffectiveWeight(1);
+            idleAction.play();
+            currentOneShotAction.crossFadeTo(idleAction, fadeBackSec, false);
+            currentOneShotAction = null;
+            currentOneShotClip = null;
+          }
+        }
+        // 1b. Periodic random idle-break trigger from motions/idle/ (other than idle_loop.vrma)
+        if (idleExtras.length > 0 && !currentOneShotAction && !activeReaction && !isPlayingAudio && !window.__petState.editing && now >= nextIdleBreakAt) {
+          const picked = pickFromPool(idleExtras);
+          if (picked) {
+            lastPickedClip = picked.clip;
+            const nextAction = mixer.clipAction(picked.clip);
+            nextAction.reset();
+            nextAction.enabled = true;
+            nextAction.setEffectiveTimeScale(1);
+            nextAction.setEffectiveWeight(1);
+            nextAction.setLoop(THREE.LoopOnce, 1);
+            nextAction.clampWhenFinished = true;
+            nextAction.play();
+            if (idleAction && idleAction !== nextAction) {
+              idleAction.crossFadeTo(nextAction, 0.35, false);
+            }
+            currentOneShotAction = nextAction;
+            currentOneShotClip = picked.clip;
+          }
+          scheduleNextIdleBreak(now);
+        }
+
+        // Restore pre-avoidance arm quaternions BEFORE mixer.update(dt) so Three.js PropertyMixer cache skips never accumulate!
+        restorePassiveArmSkirtAvoidance(currentVrm);
+        // Advance Project AIRI's mocap idle_loop.vrma & reaction animations
+        if (mixer) mixer.update(dt);
+
+        // Step 3: Layer clamped torso spring + 2-Bone Analytical Arm & Leg IK on top of VRMA pose!
+        // Clamp physics dt <= 0.025s so explicit Euler springs NEVER diverge even during desktop drag frame drops!
+        const physDt = Math.min(dt, 0.025);
+        const bStiff = 110, bDamp = 13;
+        torsoVelX += ((torsoTargetX - torsoSpringX) * bStiff - torsoVelX * bDamp) * physDt;
+        torsoVelY += ((torsoTargetY - torsoSpringY) * bStiff - torsoVelY * bDamp) * physDt;
+        torsoVelZ += ((torsoTargetZ - torsoSpringZ) * bStiff - torsoVelZ * bDamp) * physDt;
+        torsoSpringX = Math.max(-0.08, Math.min(0.08, torsoSpringX + torsoVelX * physDt));
+        torsoSpringY = Math.max(-0.08, Math.min(0.08, torsoSpringY + torsoVelY * physDt));
+        torsoSpringZ = Math.max(-0.08, Math.min(0.08, torsoSpringZ + torsoVelZ * physDt));
+
+        const hBody = currentVrm.humanoid;
+        if (hBody) {
+          if (Math.abs(torsoSpringX) + Math.abs(torsoSpringY) + Math.abs(torsoSpringZ) > 0.0008) {
+            const spine = hBody.getNormalizedBoneNode('spine');
+            const chest = hBody.getNormalizedBoneNode('chest');
+            if (spine) {
+              _bodyEuler.set(torsoSpringX * 0.45, torsoSpringY * 0.45, torsoSpringZ * 0.45);
+              _bodyDeltaQ.setFromEuler(_bodyEuler);
+              spine.quaternion.premultiply(_bodyDeltaQ);
+            }
+            if (chest) {
+              _bodyEuler.set(torsoSpringX * 0.55, torsoSpringY * 0.55, torsoSpringZ * 0.55);
+              _bodyDeltaQ.setFromEuler(_bodyEuler);
+              chest.quaternion.premultiply(_bodyDeltaQ);
+            }
+          }
+        }
+
+        const ikRate = armIkTargetWeight > armIkWeight ? 14 : 6.5;
+        armIkWeight += (armIkTargetWeight - armIkWeight) * (1 - Math.exp(-dt * ikRate));
+        if (armIkWeight < 0.002 && armIkTargetWeight === 0) {
+          armIkWeight = 0;
+        } else if (activeArmSide && armIkWeight > 0.002) {
+          armIkCurWorld.lerp(armIkTargetWorld, 1 - Math.exp(-dt * 18));
+          pushHandOutOfSkirt(armIkCurWorld, activeArmSide === 'left' ? 1 : -1);
+          solveTwoBoneArmIK(currentVrm, activeArmSide, armIkCurWorld, armIkWeight);
+        }
+
+        // 左右腿各自独立权重（Sol 要求：切腿时不得把旧腿权重套到新腿）
+        for (const legSide of ['left', 'right']) {
+          const rate = legIkTargetWeight[legSide] > legIkWeight[legSide] ? 14 : 6.5;
+          legIkWeight[legSide] += (legIkTargetWeight[legSide] - legIkWeight[legSide]) * (1 - Math.exp(-dt * rate));
+          if (legIkWeight[legSide] < 0.002 && legIkTargetWeight[legSide] === 0) {
+            legIkWeight[legSide] = 0;
+            legIkCurWorld[legSide].copy(legIkTargetWorld[legSide]);
+          } else if (legIkWeight[legSide] > 0.002) {
+            legIkCurWorld[legSide].lerp(legIkTargetWorld[legSide], 1 - Math.exp(-dt * 18));
+            solveTwoBoneLegIK(currentVrm, legSide, legIkCurWorld[legSide], legIkWeight[legSide]);
+          }
+        }
+
+        // Smoothly pin planted feet to original ground plane (pause while dragging a leg & lerp back on release so zero snap/teleport!)
+        if (baseFootRef && legIkWeight.left <= 0.002 && legIkWeight.right <= 0.002) {
+          const curFoot = getLocalFootAnchor(currentVrm);
+          if (curFoot) {
+            const gAlpha = 1 - Math.exp(-dt * 10);
+            const tx = baseVrmPos.x + (baseFootRef.x - curFoot.x);
+            const ty = baseVrmPos.y + (baseFootRef.y - curFoot.y);
+            const tz = baseVrmPos.z + (baseFootRef.z - curFoot.z);
+            currentVrm.scene.position.x += (tx - currentVrm.scene.position.x) * gAlpha;
+            currentVrm.scene.position.y += (ty - currentVrm.scene.position.y) * gAlpha;
+            currentVrm.scene.position.z += (tz - currentVrm.scene.position.z) * gAlpha;
+          }
+        }
+        // 在贴地对齐完成后，用当前帧实时 hips 坐标执行双臂避让裙摆（彻底消除 8-10s 循环接缝误触发 A-Pose！）
+        applyPassiveArmSkirtAvoidance(currentVrm, dt);
+
+        // 2. Layer smooth gaze & head/neck tracking + expressive eyeball tracking
+        gazeCurX += (gazeTargetX - gazeCurX) * Math.min(1, dt * 8.5);
+        gazeCurY += (gazeTargetY - gazeCurY) * Math.min(1, dt * 8.5);
+
+        // Subtle natural eye saccade when mouse is idle so eyes stay alive
+        const idleSec = (now - lastActivityAt) * 0.001;
+        const saccX = idleSec > 2.5 ? Math.sin(t * 0.7) * 0.14 + Math.sin(t * 1.9) * 0.05 : 0;
+        const saccY = idleSec > 2.5 ? Math.cos(t * 0.55) * 0.08 : 0;
+
+        lookAtTarget.position.set(
+          modelRoot.position.x + (gazeCurX + saccX) * 3.8,
+          modelRoot.position.y + baseModelHeight * 0.85 * modelRoot.scale.y + (gazeCurY + saccY) * 2.8,
+          1.55
+        );
+
+        // Compute smooth bell-curve envelope (0 -> 1 -> 0) for full-body poke reactions
+        let rxEnv = 0, rxType = null, rxDir = 1, rxPhase = 0;
+        if (activeReaction) {
+          activeReaction.elapsed += dt;
+          const u = activeReaction.elapsed / activeReaction.duration;
+          if (u >= 1.0) {
+            activeReaction = null;
+          } else {
+            // Smooth cubic attack (0..0.28), gentle hold, smooth release (0.65..1.0)
+            const s = (x) => x * x * (3 - 2 * x);
+            rxEnv = u < 0.28 ? s(u / 0.28) : (u > 0.65 ? s((1 - u) / 0.35) : 1.0);
+            rxType = activeReaction.type;
+            rxDir = activeReaction.dir;
+            rxPhase = u;
+          }
+        }
+
+        const h = currentVrm.humanoid;
+        if (h) {
+          const head = h.getNormalizedBoneNode('head');
+          const neck = h.getNormalizedBoneNode('neck');
+
+          // ONLY touch head/neck (whose tracks were cleanly removed from VRMA).
+          // NEVER use += on body/arms/spine driven by AnimationMixer (causes quaternion twitching!).
+          let addHeadX = 0, addHeadY = 0, addHeadZ = 0;
+          if (rxType === 'head') {
+            addHeadZ = rxDir * 0.14 * rxEnv;
+            addHeadX = -0.06 * rxEnv;
+          } else if (rxType === 'body') {
+            addHeadX = 0.08 * rxEnv;
+            addHeadZ = -rxDir * 0.07 * rxEnv;
+          } else if (rxType === 'lower') {
+            addHeadY = -rxDir * 0.18 * rxEnv;
+            addHeadZ = rxDir * 0.06 * rxEnv;
+          }
+
+          // Integrate second-order spring for hair-rub / cheek-pull head sway (stable physDt)
+          const rStiff = 95, rDamp = 10;
+          rubVelY += ((rubTargetY - rubHeadY) * rStiff - rubVelY * rDamp) * physDt;
+          rubVelZ += ((rubTargetZ - rubHeadZ) * rStiff - rubVelZ * rDamp) * physDt;
+          rubVelX += ((rubTargetX - rubHeadX) * rStiff - rubVelX * rDamp) * physDt;
+          rubHeadY = Math.max(-0.32, Math.min(0.32, rubHeadY + rubVelY * physDt));
+          rubHeadZ = Math.max(-0.24, Math.min(0.24, rubHeadZ + rubVelZ * physDt));
+          rubHeadX = Math.max(-0.18, Math.min(0.18, rubHeadX + rubVelX * physDt));
+
+          const damp = 1 - Math.exp(-dt * 7.5);
+          const targetHeadY = gazeCurX * 0.30 + addHeadY + rubHeadY;
+          const targetHeadX = gazeCurY * 0.30 + addHeadX + rubHeadX;
+          const targetHeadZ = Math.sin(t * 0.45) * 0.03 + addHeadZ + rubHeadZ;
+          curHeadX += (targetHeadX - curHeadX) * damp;
+          curHeadY += (targetHeadY - curHeadY) * damp;
+          curHeadZ += (targetHeadZ - curHeadZ) * damp;
+
+          const targetNeckY = gazeCurX * 0.14 + rubHeadY * 0.35;
+          const targetNeckX = gazeCurY * 0.14 + rubHeadX * 0.35;
+          curNeckX += (targetNeckX - curNeckX) * damp;
+          curNeckY += (targetNeckY - curNeckY) * damp;
+
+          if (head) {
+            head.rotation.y = curHeadY;
+            head.rotation.x = curHeadX;
+            head.rotation.z = curHeadZ;
+            // Update cheek pinch world-space origin & underdamped Q-elastic spring!
+            if (pinchActive || pinchCurDelta.lengthSq() > 1e-8 || pinchVel.lengthSq() > 1e-8) {
+              head.updateMatrixWorld(true);
+              head.getWorldPosition(cheekPinchUniforms.uHeadCenter.value);
+              cheekPinchUniforms.uModelScale.value = modelRoot.scale.x;
+              cheekPinchUniforms.uPinchOrigin.value.copy(pinchOriginLocal).applyMatrix4(head.matrixWorld);
+              const pStiff = pinchActive ? 220 : 340;
+              const pDamp = pinchActive ? 20 : 12.5; // Low damping on release -> cute Q-bounce!
+              pinchVel.x += ((pinchTargetDelta.x - pinchCurDelta.x) * pStiff - pinchVel.x * pDamp) * physDt;
+              pinchVel.y += ((pinchTargetDelta.y - pinchCurDelta.y) * pStiff - pinchVel.y * pDamp) * physDt;
+              pinchVel.z += ((pinchTargetDelta.z - pinchCurDelta.z) * pStiff - pinchVel.z * pDamp) * physDt;
+              pinchCurDelta.addScaledVector(pinchVel, physDt);
+              cheekPinchUniforms.uPinchDelta.value.copy(pinchCurDelta);
+              if (!pinchActive && pinchCurDelta.lengthSq() < 1e-8 && pinchVel.lengthSq() < 1e-7) {
+                pinchCurDelta.set(0, 0, 0);
+                pinchVel.set(0, 0, 0);
+                cheekPinchUniforms.uPinchDelta.value.set(0, 0, 0);
+                cheekPinchUniforms.uPinchRadius.value = 0;
+              }
+            }
+          }
+          if (neck) {
+            neck.rotation.y = curNeckY;
+            neck.rotation.x = curNeckX;
+          }
+        }
+
+        // Blinking (smoothly damped even when suppressed) + Silky Exponential Expression Blending + Lip-sync
+        const em = currentVrm.expressionManager;
+        if (em) {
+          const suppressBlink = currentEmotion === 'joy' || currentEmotion === 'surprise';
+          let targetBlink = 0;
+          blinkTimer -= dt;
+          if (tactileMode === 'hair' && touchDragged) {
+            // Soft happy half-closed eyes while being headpatted!
+            blinkPhase = 0;
+            targetBlink = 0.46;
+          } else if (suppressBlink) {
+            blinkPhase = 0;
+            targetBlink = 0;
+          } else if (blinkTimer <= 0) {
+            blinkPhase += dt * 9;
+            targetBlink = Math.max(0, Math.sin(blinkPhase));
+            if (blinkPhase >= Math.PI) {
+              targetBlink = 0;
+              blinkPhase = 0;
+              blinkTimer = 2.4 + Math.random() * 3.6;
+            }
+          }
+          curBlink += (targetBlink - curBlink) * (1 - Math.exp(-dt * 14));
+          try { em.setValue('blink', curBlink); } catch {}
+
+          const targetMap = { happy: 0, angry: 0, sad: 0, surprised: 0, relaxed: 0 };
+          if (currentEmotion === 'joy') targetMap.happy = 0.85;
+          else if (currentEmotion === 'anger' || currentEmotion === 'disgust') targetMap.angry = 0.85;
+          else if (currentEmotion === 'sadness' || currentEmotion === 'fear') targetMap.sad = 0.85;
+          else if (currentEmotion === 'surprise') targetMap.surprised = 0.85;
+          else if (currentEmotion === 'smirk') targetMap.relaxed = 0.72;
+
+          const emoDamp = 1 - Math.exp(-dt * 4.5);
+          for (const k of Object.keys(curEmoWeights)) {
+            curEmoWeights[k] += (targetMap[k] - curEmoWeights[k]) * emoDamp;
+            try { em.setValue(k, curEmoWeights[k]); } catch {}
+          }
+
+          // Smooth multi-vowel lip-sync (aa / ih / ou / ee / oh) + cute pout during cheek pinch!
+          const isPinchingNow = pinchActive && touchDragged;
+          const lipDamp = 1 - Math.exp(-dt * 18);
+          for (const vk of Object.keys(curVowels)) {
+            const tv = (!isPlayingAudio && isPinchingNow && vk === 'ou') ? 0.52 : targetVowels[vk];
+            curVowels[vk] += (tv - curVowels[vk]) * lipDamp;
+            try { em.setValue(vk, curVowels[vk]); } catch {}
+          }
+        }
+
+        // Apply vigorous underdamped whole-bust bounce BEFORE currentVrm.update(dt)
+        // so root Breast_L/R move with rotation + translation + squash/stretch AND cascade into SpringBone .001/.002!
+        const breastEnergy = Math.abs(breastX) + Math.abs(breastY) + Math.abs(breastZ)
+          + Math.abs(breastVelX) + Math.abs(breastVelY) + Math.abs(breastVelZ)
+          + Math.abs(breastTargetX) + Math.abs(breastTargetY);
+        if (breastRootBones.length > 0 && breastEnergy > 0.0008) {
+          const brStiff = 140, brDamp = 5.4; // Natural juicy jiggle with 3-5 wave bounces, never flies off!
+          breastVelX += ((breastTargetX - breastX) * brStiff - breastVelX * brDamp) * physDt;
+          breastVelY += ((breastTargetY - breastY) * brStiff - breastVelY * brDamp) * physDt;
+          breastVelZ += (-breastZ * brStiff - breastVelZ * brDamp) * physDt;
+          breastX = Math.max(-0.26, Math.min(0.26, breastX + breastVelX * physDt));
+          breastY = Math.max(-0.24, Math.min(0.24, breastY + breastVelY * physDt));
+          breastZ = Math.max(-0.18, Math.min(0.18, breastZ + breastVelZ * physDt));
+
+          for (const br of breastRootBones) {
+            const b = br.bone;
+            if (!b.parent) continue;
+            b.parent.updateMatrixWorld(true);
+            b.parent.getWorldQuaternion(_brParentQInv).invert();
+
+            // World-space rotation -> bone-local delta on top of restQuat (both breasts swing together with subtle wave offset)
+            const wavePhase = br.side * breastY * 0.12;
+            _bodyEuler.set(breastX * 0.85 + wavePhase, breastY * 0.80, breastZ * 0.65);
+            _bodyDeltaQ.setFromEuler(_bodyEuler);
+            // qLocal = parentInv * worldDelta * parent * restQuat
+            _ikQTarget.copy(_brParentQInv).multiply(_bodyDeltaQ).multiply(b.parent.getWorldQuaternion(_ikQParent)).multiply(br.restQuat);
+            b.quaternion.copy(_ikQTarget);
+
+            // Subtle anchored root bounce (max ~8mm so bust stays firmly attached to torso!)
+            _brLocalDelta.set(
+              breastY * 0.012,
+              -breastX * 0.016,
+              Math.abs(breastX) * 0.005
+            ).applyQuaternion(_brParentQInv);
+            b.position.copy(br.restPos).add(_brLocalDelta);
+
+            // Gentle volume-preserving squash & stretch
+            const sq = Math.max(-0.06, Math.min(0.06, -breastX * 0.14 + Math.abs(breastVelX) * 0.006));
+            b.scale.set(
+              br.restScale.x * (1 - sq * 0.5),
+              br.restScale.y * (1 + sq),
+              br.restScale.z * (1 - sq * 0.4)
+            );
+          }
+          breastDirty = true;
+        } else if (breastDirty && breastRootBones.length > 0) {
+          breastX = breastY = breastZ = 0;
+          breastVelX = breastVelY = breastVelZ = 0;
+          for (const br of breastRootBones) {
+            br.bone.position.copy(br.restPos);
+            br.bone.quaternion.copy(br.restQuat);
+            br.bone.scale.copy(br.restScale);
+          }
+          breastDirty = false;
+        }
+
+        currentVrm.update(dt);
+        try { updateSkirtDrape(dt); } catch (e) {}
+      }
+
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      applyVrmTransform();
+    });
+
+    // ---- Speech Bubble Queue (stacked chat-style bubbles + smooth upward shift + screen overflow cap!) ----
+    const bub = document.getElementById('l2d-speech-bubble');
+    const MAX_BUBBLES = 4;
+    const SCREEN_BOTTOM_MARGIN = 28;
+    const applyBubblePos = () => {
+      const st = window.__petState;
+      if (st.bubbleX >= 0) {
+        bub.style.left = st.bubbleX + 'px';
+        bub.style.transform = 'none';
+        bub.style.alignItems = 'flex-start';
+      } else {
+        bub.style.left = '50%';
+        bub.style.transform = 'translateX(-50%)';
+        bub.style.alignItems = 'center';
+      }
+      bub.style.top = st.bubbleY + 'px';
+    };
+    applyBubblePos();
+
+    const activeBubbles = [];
+    let thinkingTimer = null, typingQueue = [], isTyping = false, lastSegment = '';
+    const stopThinking = () => { if (thinkingTimer) { clearInterval(thinkingTimer); thinkingTimer = null; } };
+
+    const syncBubbleContainerVisibility = () => {
+      const hasLive = activeBubbles.some(b => !b.leaving);
+      if (!hasLive && !isTyping && typingQueue.length === 0 && !window.__petState.editing) {
+        bubbleBusyWithReply = false;
+        bub.style.opacity = '0';
+        setTimeout(() => {
+          if (activeBubbles.length === 0 && !isTyping && typingQueue.length === 0 && !window.__petState.editing) {
+            bub.style.display = 'none';
+          }
+        }, 300);
+      }
+    };
+
+    const dismissBubble = (entry, immediate = false) => {
+      if (!entry || entry.leaving) return;
+      entry.leaving = true;
+      if (entry.timer) { clearTimeout(entry.timer); entry.timer = null; }
+      const idx = activeBubbles.indexOf(entry);
+      if (idx >= 0) activeBubbles.splice(idx, 1);
+      if (entry.kind === 'thinking') stopThinking();
+      if (immediate) {
+        entry.el.remove();
+        syncBubbleContainerVisibility();
+        return;
+      }
+      // Lock current height so collapsing max-height -> 0 glides lower bubbles upward smoothly
+      entry.el.style.maxHeight = Math.max(entry.el.scrollHeight, entry.el.offsetHeight) + 'px';
+      void entry.el.offsetHeight;
+      entry.el.classList.add('leaving');
+      setTimeout(() => {
+        entry.el.remove();
+        syncBubbleContainerVisibility();
+      }, 480);
+    };
+
+    const dismissByKind = (kinds, immediate = false) => {
+      for (const b of activeBubbles.slice()) {
+        if (kinds.includes(b.kind)) dismissBubble(b, immediate);
+      }
+    };
+
+    const enforceBubbleLimits = () => {
+      // 1. Hard max-count cap: evict oldest (topmost) bubbles first
+      while (activeBubbles.length > MAX_BUBBLES) {
+        dismissBubble(activeBubbles[0], false);
+      }
+      // 2. Viewport bottom overflow guard: if stack exceeds screen bottom, immediately fade out upper bubbles
+      let guard = 0;
+      while (activeBubbles.length > 1 && guard++ < 8) {
+        const rect = bub.getBoundingClientRect();
+        if (rect.bottom <= window.innerHeight - SCREEN_BOTTOM_MARGIN) break;
+        dismissBubble(activeBubbles[0], false);
+      }
+    };
+
+    const scheduleBubbleExpire = (entry, ms = 6500) => {
+      if (!entry || entry.leaving) return;
+      if (entry.timer) clearTimeout(entry.timer);
+      entry.timer = setTimeout(() => {
+        if (entry.leaving) return;
+        if (window.__petState.editing) {
+          scheduleBubbleExpire(entry, 3000);
+          return;
+        }
+        dismissBubble(entry, false);
+      }, ms);
+    };
+
+    const createBubbleCard = (kind = 'text') => {
+      if (kind !== 'thinking' && kind !== 'edit' && kind !== 'status') {
+        dismissByKind(['thinking', 'edit'], true);
+      }
+      bub.style.display = 'flex';
+      bub.style.opacity = '1';
+      const el = document.createElement('div');
+      el.className = 'pet-bubble-item' + (kind === 'thinking' ? ' thinking' : (kind === 'edit' ? ' edit-placeholder' : (kind === 'status' ? ' status' : '')));
+      bub.appendChild(el);
+      const entry = { el, timer: null, kind, leaving: false };
+      activeBubbles.push(entry);
+      requestAnimationFrame(() => {
+        if (!entry.leaving) el.classList.add('show');
+        enforceBubbleLimits();
+      });
+      enforceBubbleLimits();
+      return entry;
+    };
+
+    window.__showStatusBubble = (text, ttlMs = 8000) => {
+      const clean = String(text || '').trim();
+      if (!clean) return;
+      // Mark earlier status lines as done so only the latest step pulses
+      for (const b of activeBubbles) {
+        if (b.kind === 'status' && !b.leaving) b.el.classList.add('done');
+      }
+      const entry = createBubbleCard('status');
+      const dot = document.createElement('span');
+      dot.className = 'loader-dot';
+      const span = document.createElement('span');
+      span.textContent = clean;
+      entry.el.appendChild(dot);
+      entry.el.appendChild(span);
+      scheduleBubbleExpire(entry, ttlMs);
+    };
+
+    window.__finishStatusBubbles = () => {
+      let delay = 2200;
+      for (const b of activeBubbles) {
+        if (b.kind === 'status' && !b.leaving) {
+          b.el.classList.add('done');
+          scheduleBubbleExpire(b, delay);
+          delay += 700;
+        }
+      }
+    };
+
+    const pumpTypingQueue = () => {
+      if (isTyping || typingQueue.length === 0) return;
+      isTyping = true;
+      const item = typingQueue.shift();
+      const text = item.text;
+      const entry = createBubbleCard(item.kind || 'text');
+      if (item.zone) entry.zone = item.zone;
+      const p = document.createElement('p');
+      p.style.cssText = 'margin:0;text-align:left;white-space:pre-wrap;';
+      entry.el.appendChild(p);
+      let idx = 0;
+      const step = () => {
+        if (entry.leaving) {
+          isTyping = false;
+          if (typingQueue.length > 0) pumpTypingQueue();
+          return;
+        }
+        if (idx < text.length) {
+          p.textContent += text[idx++];
+          if (idx % 10 === 0 || text[idx - 1] === '\n') enforceBubbleLimits();
+          setTimeout(step, 26);
+        } else {
+          enforceBubbleLimits();
+          scheduleBubbleExpire(entry, item.ttlMs || 6500);
+          isTyping = false;
+          if (typingQueue.length > 0) pumpTypingQueue();
+        }
+      };
+      step();
+    };
+
+    window.__resetSpeechBubble = () => {
+      lastSegment = '';
+      stopThinking();
+      dismissByKind(['thinking', 'edit'], true);
+      bubbleBusyWithReply = true;
+      const entry = createBubbleCard('thinking');
+      const p = document.createElement('p');
+      p.id = 'l2d-thinking-line';
+      p.style.cssText = 'margin:0;text-align:center;';
+      p.textContent = '思考中.';
+      entry.el.appendChild(p);
+      let dots = 1;
+      thinkingTimer = setInterval(() => {
+        dots = (dots % 3) + 1;
+        const el = document.getElementById('l2d-thinking-line');
+        if (el) el.textContent = '思考中' + '.'.repeat(dots);
+        else stopThinking();
+      }, 420);
+      scheduleBubbleExpire(entry, 90000);
+    };
+
+    window.__appendSpeechBubble = (rawText) => {
+      const clean = String(rawText || '').replace(/\[[^\]]+\]/g, '').trim();
+      if (!clean || clean === lastSegment) return;
+      bubbleBusyWithReply = true;
+      lastSegment = clean;
+      stopThinking();
+      const kind = clean.includes('已上线') ? 'startup' : 'text';
+      typingQueue.push({ text: clean, kind, ttlMs: 6500 });
+      pumpTypingQueue();
+    };
+
+    window.__showSpeechBubble = (rawText) => {
+      const clean = String(rawText || '').replace(/\[[^\]]+\]/g, '').trim();
+      if (!clean) return;
+      lastSegment = '';
+      stopThinking();
+      const kind = clean.includes('已上线') ? 'startup' : 'text';
+      if (kind !== 'startup') bubbleBusyWithReply = true;
+      typingQueue.push({ text: clean, kind, ttlMs: 6500 });
+      pumpTypingQueue();
+    };
+
+    window.__showRichCard = (card, durationSec = 12) => {
+      if (!card || (!Array.isArray(card.groups) && !Array.isArray(card.items))) return;
+      lastSegment = '';
+      stopThinking();
+      bubbleBusyWithReply = true;
+      const entry = createBubbleCard('rich');
+
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'min-width:275px;max-width:355px;text-align:left;font-family:"Segoe UI","Microsoft YaHei",sans-serif;';
+
+      const hdr = document.createElement('div');
+      hdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding-bottom:7px;margin-bottom:8px;border-bottom:1px solid rgba(180,165,142,0.45);';
+      const titleEl = document.createElement('span');
+      titleEl.textContent = String(card.title || '状态概览');
+      titleEl.style.cssText = 'font-size:13.5px;font-weight:700;color:#2e2924;';
+      hdr.appendChild(titleEl);
+      if (card.badge) {
+        const bdg = document.createElement('span');
+        bdg.textContent = String(card.badge);
+        bdg.style.cssText = 'font-size:10.5px;font-weight:600;color:#7c7265;background:rgba(124,114,101,0.12);padding:2px 7px;border-radius:99px;';
+        hdr.appendChild(bdg);
+      }
+      wrap.appendChild(hdr);
+
+      const renderBar = (tag, pctVal, resetTxt) => {
+        const pct = Math.max(0, Math.min(100, Number(pctVal) || 0));
+        const barCol = pct >= 50 ? '#16a34a' : (pct >= 20 ? '#d97706' : '#dc2626');
+        const box = document.createElement('div');
+        box.style.cssText = 'margin-bottom:5px;';
+
+        const top = document.createElement('div');
+        top.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px;';
+        const left = document.createElement('span');
+        left.textContent = String(tag || '');
+        left.style.cssText = 'font-size:11px;font-weight:600;color:#5c5347;';
+        const right = document.createElement('span');
+        right.style.cssText = 'display:flex;align-items:center;gap:6px;flex-shrink:0;';
+        if (resetTxt) {
+          const rt = document.createElement('span');
+          rt.textContent = String(resetTxt);
+          rt.style.cssText = 'font-size:10px;color:#8a7f70;';
+          right.appendChild(rt);
+        }
+        const val = document.createElement('span');
+        val.textContent = `${Math.round(pct)}%`;
+        val.style.cssText = `font-size:11.5px;font-weight:700;color:${barCol};min-width:32px;text-align:right;`;
+        right.appendChild(val);
+        top.appendChild(left);
+        top.appendChild(right);
+        box.appendChild(top);
+
+        const track = document.createElement('div');
+        track.style.cssText = 'width:100%;height:5px;border-radius:99px;background:rgba(124,114,101,0.16);overflow:hidden;';
+        const fill = document.createElement('div');
+        fill.style.cssText = `width:${pct.toFixed(1)}%;height:100%;border-radius:99px;background:${barCol};`;
+        track.appendChild(fill);
+        box.appendChild(track);
+        return box;
+      };
+
+      if (Array.isArray(card.groups)) {
+        for (const grp of card.groups) {
+          const gBox = document.createElement('div');
+          gBox.style.cssText = 'background:rgba(255,255,255,0.48);border:1px solid rgba(180,165,142,0.32);border-radius:9px;padding:7px 9px;margin-bottom:7px;';
+          const gName = document.createElement('div');
+          gName.textContent = String(grp.name || '');
+          gName.style.cssText = 'font-size:12px;font-weight:700;color:#2e2924;margin-bottom:5px;';
+          gBox.appendChild(gName);
+          if (grp.error) {
+            const errEl = document.createElement('div');
+            errEl.textContent = String(grp.error);
+            errEl.style.cssText = 'font-size:11px;color:#b45309;line-height:1.4;';
+            gBox.appendChild(errEl);
+          } else if (Array.isArray(grp.bars)) {
+            for (const b of grp.bars) gBox.appendChild(renderBar(b.tag, b.pct, b.reset));
+            if (gBox.lastChild) gBox.lastChild.style.marginBottom = '0';
+          }
+          wrap.appendChild(gBox);
+        }
+      } else if (Array.isArray(card.items)) {
+        for (const item of card.items) wrap.appendChild(renderBar(item.label, item.pct, item.sub));
+      }
+
+      if (card.footer) {
+        const ft = document.createElement('div');
+        ft.style.cssText = 'margin-top:6px;padding-top:7px;border-top:1px dashed rgba(180,165,142,0.55);';
+        const fTop = document.createElement('div');
+        fTop.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:3px;';
+        const fTitle = document.createElement('span');
+        fTitle.textContent = String(card.footer.title || '');
+        fTitle.style.cssText = 'font-size:11.5px;font-weight:700;color:#2e2924;';
+        fTop.appendChild(fTitle);
+        if (card.footer.badge) {
+          const fBdg = document.createElement('span');
+          const bc = String(card.footer.badgeColor || '#6b7280');
+          fBdg.textContent = String(card.footer.badge);
+          fBdg.style.cssText = `font-size:10.5px;font-weight:700;color:#fff;background:${bc};padding:1px 7px;border-radius:99px;flex-shrink:0;`;
+          fTop.appendChild(fBdg);
+        }
+        ft.appendChild(fTop);
+        if (card.footer.detail) {
+          const fDet = document.createElement('div');
+          fDet.textContent = String(card.footer.detail);
+          fDet.style.cssText = 'font-size:10.5px;color:#6e6457;line-height:1.45;white-space:pre-wrap;';
+          ft.appendChild(fDet);
+        }
+        wrap.appendChild(ft);
+      }
+
+      entry.el.appendChild(wrap);
+      enforceBubbleLimits();
+      scheduleBubbleExpire(entry, Math.max(5000, (Number(durationSec) || 12) * 1000));
+    };
+
+    const recentPokeBubbles = new Map();
+    window.__showPokeBubble = (rawText, fromLocalTouch = false, touchZone = '') => {
+      // 仅在 AI 正在思考中时抑制触摸气泡
+      if (activeBubbles.some(b => b.kind === 'thinking')) return false;
+      const clean = String(rawText || '').replace(/\[[^\]]+\]/g, '').trim();
+      if (!clean) return false;
+      const now = Date.now();
+      if (!fromLocalTouch) {
+        const prevAt = recentPokeBubbles.get(clean) || 0;
+        if (now - prevAt < 4500) return false; // 本地触摸已立即弹出，避免 C# 回传语音包时重复弹一条
+      } else {
+        // 同种触摸部位如果已经在当前气泡队列/打字队列中显示，不重复堆叠，仅刷新该气泡的留存时间
+        if (touchZone) {
+          const existing = activeBubbles.find(b => !b.leaving && b.zone === touchZone);
+          if (existing) {
+            scheduleBubbleExpire(existing, 5500);
+            return false;
+          }
+          if (typingQueue.some(q => q.zone === touchZone)) return false;
+        }
+        recentPokeBubbles.set(clean, now);
+      }
+      stopThinking();
+      typingQueue.push({ text: clean, kind: 'poke', zone: touchZone || '', ttlMs: 5500 });
+      pumpTypingQueue();
+      return true;
+    };
+
+    // ---- Edit Mode (Box + Bubble drag) ----
+    let bubWasHiddenBeforeEdit = false;
+    window.__setEditMode = (editing) => {
+      window.__petState.editing = editing;
+      updateEditBox();
+      if (editing) {
+        bubWasHiddenBeforeEdit = (activeBubbles.length === 0);
+        bub.classList.add('editing-mode');
+        if (bubWasHiddenBeforeEdit) {
+          const entry = createBubbleCard('edit');
+          entry.el.textContent = '语言气泡位置（按住拖动）';
+        }
+        bub.style.display = 'flex';
+        bub.style.opacity = '1';
+        bub.style.pointerEvents = 'auto';
+        bub.style.cursor = 'move';
+      } else {
+        bub.classList.remove('editing-mode');
+        bub.style.pointerEvents = 'none';
+        bub.style.cursor = 'default';
+        dismissByKind(['edit'], true);
+        if (bubWasHiddenBeforeEdit && activeBubbles.length === 0) {
+          bub.style.opacity = '0';
+          bub.style.display = 'none';
+          bubbleBusyWithReply = false;
+        } else {
+          for (const b of activeBubbles) scheduleBubbleExpire(b, 6500);
+        }
+      }
+    };
+
+    // Edit Box drag & proportional scale
+    const boxEl = document.getElementById('l2d-edit-box');
+    let mode = null, startX = 0, startY = 0, origX = 0, origY = 0, origScale = 1, origDist = 1, origCx = 0, origCy = 0;
+    const getHitMode = (e) => {
+      const r = boxEl.getBoundingClientRect();
+      const edge = 18;
+      const nL = e.clientX - r.left < edge, nR = r.right - e.clientX < edge;
+      const nT = e.clientY - r.top < edge, nB = r.bottom - e.clientY < edge;
+      if ((nL && nT) || (nR && nB)) return { m: 'scale', cur: 'nwse-resize' };
+      if ((nR && nT) || (nL && nB)) return { m: 'scale', cur: 'nesw-resize' };
+      if (nL || nR) return { m: 'scale', cur: 'ew-resize' };
+      if (nT || nB) return { m: 'scale', cur: 'ns-resize' };
+      return { m: 'move', cur: 'move' };
+    };
+    boxEl.addEventListener('pointermove', (e) => { if (!mode) boxEl.style.cursor = getHitMode(e).cur; });
+    boxEl.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !window.__petState.editing) return;
+      e.preventDefault(); e.stopPropagation();
+      boxEl.setPointerCapture(e.pointerId);
+      mode = getHitMode(e).m;
+      startX = e.clientX; startY = e.clientY;
+      origX = window.__petState.x; origY = window.__petState.y; origScale = window.__petState.scale;
+      const r = boxEl.getBoundingClientRect();
+      origCx = (r.left + r.right) / 2; origCy = (r.top + r.bottom) / 2;
+      origDist = Math.max(40, Math.hypot(e.clientX - origCx, e.clientY - origCy));
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!mode) return;
+      if (mode === 'move') {
+        window.__petState.x = origX + (e.clientX - startX);
+        window.__petState.y = origY + (e.clientY - startY);
+      } else {
+        const curDist = Math.max(40, Math.hypot(e.clientX - origCx, e.clientY - origCy));
+        window.__petState.scale = Math.max(0.35, Math.min(3.5, origScale * (curDist / origDist)));
+      }
+      applyVrmTransform();
+    });
+    const endEdit = () => {
+      if (!mode) return;
+      mode = null;
+      window.chrome?.webview?.postMessage({ type: 'transform', x: window.__petState.x, y: window.__petState.y, scale: window.__petState.scale });
+    };
+    window.addEventListener('pointerup', endEdit);
+    window.addEventListener('pointercancel', endEdit);
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && window.__petState.editing) window.chrome?.webview?.postMessage({ type: 'exitEdit' }); });
+
+    // Bubble drag in Edit Mode
+    let bDrag = false, bSX = 0, bSY = 0, bOX = 0, bOY = 0;
+    bub.addEventListener('pointerdown', (e) => {
+      if (!window.__petState.editing || e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      bub.setPointerCapture(e.pointerId);
+      const rect = bub.getBoundingClientRect();
+      bDrag = true; bSX = e.clientX; bSY = e.clientY; bOX = rect.left; bOY = rect.top;
+      window.__petState.bubbleX = bOX; window.__petState.bubbleY = bOY;
+      applyBubblePos();
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!bDrag) return;
+      window.__petState.bubbleX = Math.max(8, Math.min(window.innerWidth - bub.offsetWidth - 8, bOX + (e.clientX - bSX)));
+      window.__petState.bubbleY = Math.max(8, Math.min(window.innerHeight - bub.offsetHeight - 8, bOY + (e.clientY - bSY)));
+      applyBubblePos();
+    });
+    const endB = () => {
+      if (!bDrag) return;
+      bDrag = false;
+      window.chrome?.webview?.postMessage({ type: 'bubblePos', x: window.__petState.bubbleX, y: window.__petState.bubbleY });
+    };
+    window.addEventListener('pointerup', endB);
+    window.addEventListener('pointercancel', endB);
+
+    // ---- Connect directly to Open-LLM-VTuber WebSocket (Voice + LipSync + Emotions + Bubble!) ----
+    const audioQueue = [];
+    let isPlayingAudio = false;
+    let audioCtx = null;
+
+    const emoIndexMap = ['neutral', 'joy', 'anger', 'sadness', 'surprise', 'smirk', 'fear'];
+    function normalizeEmotion(name) {
+      if (typeof name === 'number') return emoIndexMap[name] || 'neutral';
+      const s = String(name || 'neutral').trim().toLowerCase();
+      if (s === 'happy' || s === 'smile' || s === 'joy') return 'joy';
+      if (s === 'angry' || s === 'anger' || s === 'mad') return 'anger';
+      if (s === 'sad' || s === 'sadness' || s === 'cry') return 'sadness';
+      if (s === 'surprised' || s === 'surprise' || s === 'shock') return 'surprise';
+      if (s === 'relaxed' || s === 'smirk' || s === 'shy' || s === 'calm') return 'smirk';
+      if (s === 'fear') return 'fear';
+      return 'neutral';
+    }
+
+    async function playNextAudio() {
+      if (isPlayingAudio || audioQueue.length === 0) return;
+      isPlayingAudio = true;
+      const item = audioQueue.shift();
+
+      if (item.expressions && item.expressions.length > 0) {
+        currentEmotion = normalizeEmotion(item.expressions[0]);
+      }
+
+      if (item.audioBase64 || item.audioUrl) {
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          let rawBuf;
+          if (item.audioBase64) {
+            const bin = atob(item.audioBase64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            rawBuf = bytes.buffer;
+          } else {
+            rawBuf = await (await fetch(item.audioUrl)).arrayBuffer();
+          }
+          const buf = await audioCtx.decodeAudioData(rawBuf.slice(0));
+          const src = audioCtx.createBufferSource();
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          src.buffer = buf;
+          src.connect(analyser);
+          analyser.connect(audioCtx.destination);
+          const timeArr = new Uint8Array(analyser.frequencyBinCount);
+          const freqArr = new Uint8Array(analyser.frequencyBinCount);
+
+          let lipAnim = true;
+          const zeroVowels = () => {
+            for (const k of Object.keys(targetVowels)) targetVowels[k] = 0;
+          };
+          const updateLip = () => {
+            if (!lipAnim) { zeroVowels(); return; }
+            analyser.getByteTimeDomainData(timeArr);
+            analyser.getByteFrequencyData(freqArr);
+
+            let sum = 0;
+            for (let i = 0; i < timeArr.length; i++) {
+              const v = (timeArr[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / timeArr.length);
+            // Noise gate + soft compression (natural speaking amplitude max ~0.62)
+            const vol = rms < 0.018 ? 0 : Math.min(0.62, Math.pow(rms * 3.2, 0.85) * 0.65);
+
+            if (vol <= 0.01) {
+              zeroVowels();
+            } else {
+              // Band energy ratios to approximate Japanese/Chinese vowels smoothly
+              let low = 0, mid = 0, high = 0;
+              for (let i = 2; i < 10; i++) low += freqArr[i];
+              for (let i = 10; i < 28; i++) mid += freqArr[i];
+              for (let i = 28; i < 64; i++) high += freqArr[i];
+              const total = Math.max(1, low + mid + high);
+              const rL = low / total, rM = mid / total, rH = high / total;
+
+              targetVowels.aa = vol * Math.min(1, rM * 1.45);
+              targetVowels.oh = vol * Math.min(0.7, rL * 1.15);
+              targetVowels.ou = vol * Math.min(0.55, rL * 0.9);
+              targetVowels.ih = vol * Math.min(0.55, rH * 1.3);
+              targetVowels.ee = vol * Math.min(0.45, (rM + rH) * 0.6);
+            }
+            requestAnimationFrame(updateLip);
+          };
+
+          await new Promise((resolve) => {
+            src.onended = () => { lipAnim = false; zeroVowels(); resolve(); };
+            // Sync text display to the exact millisecond audio playback starts!
+            if (item.text) {
+              if (item.isPoke) window.__showPokeBubble?.(String(item.text));
+              else if (item.textMode === 'append') window.__appendSpeechBubble?.(String(item.text));
+              else window.__showSpeechBubble?.(String(item.text));
+            }
+            src.start(0);
+            updateLip();
+          });
+        } catch {
+          if (item.text) {
+            if (item.textMode === 'append') window.__appendSpeechBubble?.(String(item.text));
+            else window.__showSpeechBubble?.(String(item.text));
+          }
+          for (const k of Object.keys(targetVowels)) targetVowels[k] = 0;
+        }
+      }
+      isPlayingAudio = false;
+      if (audioQueue.length > 0) playNextAudio();
+      else setTimeout(() => { if (!isPlayingAudio) currentEmotion = 'neutral'; }, 2500);
+    }
+
+    // ---- Live VRChat-style Outfit / Mesh Visibility & MorphTarget System ----
+    const vrmPartMeshes = new Map();   // partName -> THREE.Mesh[]
+    const vrmMorphTargets = new Map(); // morphName -> Array<{ mesh, index }>
+    const manualMorphOverrides = new Map(); // morphName -> number
+    let currentChestPreset = 'normal';
+
+    const FRIENDLY_PART_LABELS = {
+      'Milltina_cloth_apron': '围裙 (Apron)',
+      'Milltina_cloth_dress': '连衣裙 (Dress)',
+      'Milltina_cloth_skirt': '裙摆 (Skirt)',
+      'Milltina_cloth_bra': '内衣上装 (Bra)',
+      'Milltina_cloth_panties': '内衣下装 (Panties)',
+      'Milltina_cloth_garterbelt': '吊带袜 (Garterbelt)',
+      'Milltina_cloth_shoes': '高跟鞋 (Shoes)',
+      'Milltina_cloth_hat': '女仆发箍/帽 (Hat)',
+      'Milltina_cloth_collar': '项圈/领口 (Collar)',
+      'Milltina_cloth_neck_ribbon': '颈部蝴蝶结 (Neck Ribbon)',
+      'Milltina_cloth_hair_ribbon': '发饰蝴蝶结 (Hair Ribbon)',
+      'Milltina_cloth_tail_ribbon': '尾巴蝴蝶结 (Tail Ribbon)',
+      'Milltina_cloth_tail_slit': '尾巴开口饰 (Tail Slit)',
+      'Milltina_cloth_wrist_cuffs': '袖口/手腕饰 (Wrist Cuffs)',
+      'Milltina_cow_horns': '牛角 (Horns)',
+      'Milltina_cow_ears': '牛耳 (Ears)',
+      'Milltina_cow_tail': '尾巴 (Tail)',
+      'Milltina_hair_twintail': '双马尾 (Twintail)',
+      'Milltina_hair_front': '刘海 (Front Hair)',
+      'Milltina_hair_front_side': '鬓角 (Front Side)',
+      'Milltina_hair_side': '侧发 (Side Hair)',
+      'Milltina_hair_base': '后发/底发 (Base Hair)',
+      'Milltina_body': '素体身体 (Body)',
+      'Milltina_body_feet': '素体脚部 (Feet · 穿鞋自动隐藏)',
+      'Body': '面部/头部 (Face)'
+    };
+
+    function isPartVisible(partName) {
+      const list = vrmPartMeshes.get(partName);
+      if (!list || list.length === 0) return false;
+      return list.some(m => m.visible);
+    }
+
+    function setMorphRaw(morphName, val) {
+      const targets = vrmMorphTargets.get(morphName);
+      if (!targets) return false;
+      const clamped = Math.max(0, Math.min(1, Number(val) || 0));
+      for (const t of targets) {
+        if (t.mesh.morphTargetInfluences) {
+          t.mesh.morphTargetInfluences[t.index] = clamped;
+        }
+      }
+      return true;
+    }
+
+    let userTouchedFeet = false;
+
+    function applyAutoAntiClipping() {
+      const setAuto = (morphName, val) => {
+        if (!manualMorphOverrides.has(morphName)) setMorphRaw(morphName, val);
+      };
+      // ONLY apply default maid outfit shrinkage when NO external .glb outfit is mounted!
+      // Otherwise changing chest preset would wipe out the mounted outfit's foot/sock shrink rules!
+      if (!mountedOutfitGroup) {
+        if (vrmPartMeshes.has('Milltina_cloth_dress')) {
+          setAuto('Shrink_Clothes_on', isPartVisible('Milltina_cloth_dress') ? 1 : 0);
+        }
+        const sockOn = vrmPartMeshes.has('Milltina_cloth_garterbelt') && isPartVisible('Milltina_cloth_garterbelt');
+        const shoeOn = vrmPartMeshes.has('Milltina_cloth_shoes') && isPartVisible('Milltina_cloth_shoes');
+
+        if (vrmPartMeshes.has('Milltina_cloth_garterbelt')) {
+          setAuto('Shrink_Sock_on', 0);
+          setAuto('Sock_squeeze', sockOn ? 1 : 0);
+          setAuto('Garters_squeeze', sockOn ? 1 : 0);
+        }
+        if (vrmPartMeshes.has('Milltina_cloth_shoes')) {
+          setAuto('Shrink_Foot', 0);
+          setAuto('Shrink_Ankle', 0);
+          setAuto('Foot_heel', shoeOn ? 1 : 0);
+        }
+        // Clean AAO-style occlusion mask for default maid socks/shoes (zero thin lines!)
+        if (sockOn && shoeOn) setBodyMaskBelowY(0.36);
+        else if (shoeOn) setBodyMaskBelowY(0.145);
+        else setBodyMaskBelowY(0);
+        if (vrmPartMeshes.has('Milltina_cloth_panties')) {
+          setAuto('Panty_squeeze', isPartVisible('Milltina_cloth_panties') ? 1 : 0);
+        }
+        if (vrmPartMeshes.has('Milltina_cloth_apron')) {
+          setAuto('Apron_set', isPartVisible('Milltina_cloth_apron') ? 1 : 0);
+        }
+      }
+      if (vrmPartMeshes.has('Milltina_hair_twintail')) {
+        setAuto('Option_Twin tail', isPartVisible('Milltina_hair_twintail') ? 1 : 0);
+      }
+      if (vrmPartMeshes.has('Milltina_cow_ears')) {
+        const earsOn = isPartVisible('Milltina_cow_ears');
+        setAuto('Ears_on', earsOn ? 1 : 0);
+        setAuto('Ears_off', earsOn ? 0 : 1);
+      }
+
+      // Exact 1:1 chest preset synchronization between Milltina_body and mounted external .glb outfit:
+      // - On 'normal': external outfits stay at Basis (0) on BOTH body and outfit (100% exact match!).
+      // - On 'cow': pick ONE variant ((Wear bra) if outfit has it, else (No bra)) and apply to BOTH body and outfit — NEVER double-apply both!
+      const braOn = !mountedOutfitGroup && (vrmPartMeshes.has('Milltina_cloth_bra') ? isPartVisible('Milltina_cloth_bra') : true);
+      let outfitHasBig = true, outfitHasCow = true, outfitHasWearBraCow = false;
+      if (mountedOutfitGroup) {
+        outfitHasBig = false; outfitHasCow = false;
+        mountedOutfitGroup.traverse((o) => {
+          if (!o.isMesh || !o.morphTargetDictionary) return;
+          for (const mName of Object.keys(o.morphTargetDictionary)) {
+            const ml = mName.toLowerCase();
+            if (ml.includes('breasts_big') || ml.includes('breast_big')) outfitHasBig = true;
+            if (ml.includes('breast') && ml.includes('cow')) {
+              outfitHasCow = true;
+              if (ml.includes('wear bra')) outfitHasWearBraCow = true;
+            }
+          }
+        });
+      }
+
+      const chestMorphs = [
+        'Breasts_Flat', 'Breasts_Small', 'Breasts_Big', 'Breasts_Cow',
+        '(No bra)Breasts_Small', '(No bra)Breasts_Cow',
+        '(Wear bra)Breasts_Normal', '(Wear bra)Breasts_Big', '(Wear bra)Breasts_Cow',
+        'Option_Flat chest'
+      ];
+      for (const cm of chestMorphs) setAuto(cm, 0);
+
+      const useWearBraCow = mountedOutfitGroup ? outfitHasWearBraCow : braOn;
+
+      // SvartLilja-style Breast_Small / Breast_Basis / Breast_Boost 3-tier sync (body + outer clothes!)
+      if (vrmMorphTargets.has('Breast_Boost') && !vrmMorphTargets.has('Breasts_Big')) {
+        if (currentChestPreset === 'small') {
+          setAuto('Breast_Small', 1);
+          setAuto('Breast_Basis', 0);
+          setAuto('Breast_Boost', 0);
+        } else if (currentChestPreset === 'big') {
+          setAuto('Breast_Small', 0);
+          setAuto('Breast_Basis', 0);
+          setAuto('Breast_Boost', 1);
+        } else {
+          // normal: full Basis bust with matching outer Clothes Breast_Basis=1 (zero clipping!)
+          setAuto('Breast_Small', 0);
+          setAuto('Breast_Basis', 1);
+          setAuto('Breast_Boost', 0);
+        }
+      } else if (currentChestPreset === 'flat') {
+        setAuto('Breasts_Flat', 1);
+        setAuto('Option_Flat chest', 1);
+      } else if (currentChestPreset === 'small') {
+        setAuto('Breasts_Small', 1);
+        setAuto('(No bra)Breasts_Small', 1);
+      } else if (currentChestPreset === 'big' && outfitHasBig) {
+        setAuto('Breasts_Big', 1);
+        setAuto('(Wear bra)Breasts_Big', 1);
+      } else if (currentChestPreset === 'cow' && outfitHasCow) {
+        setAuto('Breasts_Cow', 1);
+        if (useWearBraCow) setAuto('(Wear bra)Breasts_Cow', 1);
+        else setAuto('(No bra)Breasts_Cow', 1);
+      } else {
+        // normal: default maid bra uses (Wear bra)Breasts_Normal; external outfits match Basis (0) 1:1!
+        if (braOn) setAuto('(Wear bra)Breasts_Normal', 1);
+      }
+
+      // Apply the exact same single matching morph to every mesh of the mounted external outfit
+      if (mountedOutfitGroup) {
+        mountedOutfitGroup.traverse((o) => {
+          if (!o.isMesh || !o.morphTargetDictionary || !o.morphTargetInfluences) return;
+          const dict = o.morphTargetDictionary;
+          // Zero all chest morphs on this mesh first
+          for (const [mName, idx] of Object.entries(dict)) {
+            const ml = mName.toLowerCase();
+            if (ml.includes('breast') || ml.includes('flat chest')) {
+              o.morphTargetInfluences[idx] = 0;
+            }
+          }
+          // Pick AT MOST ONE matching morph per mesh (prevents 200% double-apply of No bra + Wear bra!)
+          const setFirst = (pred) => {
+            for (const [mName, idx] of Object.entries(dict)) {
+              if (pred(mName.toLowerCase())) {
+                o.morphTargetInfluences[idx] = 1;
+                return true;
+              }
+            }
+            return false;
+          };
+          // SvartLilja-style Breast_Small / Breast_Basis / Breast_Boost 3-tier sync (body + outer clothes!)
+      if (vrmMorphTargets.has('Breast_Boost') && !vrmMorphTargets.has('Breasts_Big')) {
+        if (currentChestPreset === 'small') {
+          setAuto('Breast_Small', 1);
+          setAuto('Breast_Basis', 0);
+          setAuto('Breast_Boost', 0);
+        } else if (currentChestPreset === 'big') {
+          setAuto('Breast_Small', 0);
+          setAuto('Breast_Basis', 0);
+          setAuto('Breast_Boost', 1);
+        } else {
+          // normal: full Basis bust with matching outer Clothes Breast_Basis=1 (zero clipping!)
+          setAuto('Breast_Small', 0);
+          setAuto('Breast_Basis', 1);
+          setAuto('Breast_Boost', 0);
+        }
+      } else if (currentChestPreset === 'flat') {
+            setFirst(ml => (ml.includes('breast') && ml.includes('flat')) || ml.includes('flat chest'));
+          } else if (currentChestPreset === 'small') {
+            setFirst(ml => ml.includes('breast') && ml.includes('small'));
+          } else if (currentChestPreset === 'big') {
+            setFirst(ml => ml.includes('wear bra') && ml.includes('big')) || setFirst(ml => ml.includes('breast') && ml.includes('big'));
+          } else if (currentChestPreset === 'cow') {
+            if (useWearBraCow) {
+              setFirst(ml => ml.includes('wear bra') && ml.includes('cow')) || setFirst(ml => ml.includes('breast') && ml.includes('cow'));
+            } else {
+              setFirst(ml => ml.includes('no bra') && ml.includes('cow')) || setFirst(ml => ml.includes('breast') && ml.includes('cow'));
+            }
+          }
+        });
+      }
+    }
+
+    // ---- Non-destructive AAO-style Body Occlusion Masking (zero thin-line spikes!) ----
+    let bodyOrigIndex = null;
+    let bodyMeshRef = null;
+    let currentBodyMaskY = 0;
+
+    function initBodyOcclusionMask() {
+      bodyOrigIndex = null;
+      bodyMeshRef = null;
+      currentBodyMaskY = 0;
+      const list = vrmPartMeshes.get('Milltina_body');
+      if (!list || list.length === 0) return;
+      const m = list[0];
+      if (m && m.geometry && m.geometry.index) {
+        bodyMeshRef = m;
+        bodyOrigIndex = m.geometry.index.clone();
+      }
+    }
+
+    function setBodyMaskBelowY(yCut) {
+      if (!bodyMeshRef || !bodyOrigIndex) return;
+      const cut = Math.max(0, Number(yCut) || 0);
+      if (Math.abs(cut - currentBodyMaskY) < 1e-4) return;
+      currentBodyMaskY = cut;
+      if (cut <= 0.001) {
+        bodyMeshRef.geometry.setIndex(bodyOrigIndex);
+        bodyMeshRef.geometry.index.needsUpdate = true;
+        return;
+      }
+      const pos = bodyMeshRef.geometry.attributes.position;
+      const src = bodyOrigIndex.array;
+      const kept = [];
+      for (let i = 0; i < src.length; i += 3) {
+        const a = src[i], b = src[i + 1], c = src[i + 2];
+        if (pos.getY(a) >= cut && pos.getY(b) >= cut && pos.getY(c) >= cut) {
+          kept.push(a, b, c);
+        }
+      }
+      const TypedArr = src instanceof Uint32Array ? Uint32Array : Uint16Array;
+      bodyMeshRef.geometry.setIndex(new THREE.BufferAttribute(new TypedArr(kept), 1));
+      bodyMeshRef.geometry.index.needsUpdate = true;
+    }
+
+    function initVrmOutfitSystem(vrm) {
+      unmountCurrentOutfitGlb();
+      cacheVrmRestSkeleton(vrm);
+      vrmPartMeshes.clear();
+      vrmMorphTargets.clear();
+      manualMorphOverrides.clear();
+      currentChestPreset = 'normal';
+      userTouchedFeet = false;
+
+      // Collect face/expression morph names & meshes so expressionManager-controlled keys never leak into outfit sliders
+      const faceMeshNames = new Set(['Body', 'Face', 'face', 'Head']);
+      const skipMorphRe = /^(vrc\.|fcl_|eye_|eyelid_|mouth_|brow_|---|\s*$)/i;
+      const exprBoundMeshes = new Set();
+      try {
+        const exprs = vrm.expressionManager?.expressions || [];
+        for (const ex of exprs) {
+          const binds = ex?._binds || ex?.binds || [];
+          for (const b of binds) {
+            if (b?.primitives) {
+              for (const p of b.primitives) exprBoundMeshes.add(p);
+            }
+          }
+        }
+      } catch {}
+
+      vrm.scene.traverse((obj) => {
+        if (!obj.isMesh) return;
+        let partName = obj.name || '';
+        // Multi-primitive glTF nodes (e.g. Body, Milltina_cloth_skirt, Milltina_cloth_wrist_cuffs)
+        // wrap child primitive meshes under a named Group — always use the parent Group's logical node name!
+        if (obj.parent && obj.parent !== vrm.scene && obj.parent.isGroup && obj.parent.name && !/^(root|scene|armature)$/i.test(obj.parent.name)) {
+          partName = obj.parent.name;
+        }
+        if (!partName) return;
+        if (!vrmPartMeshes.has(partName)) vrmPartMeshes.set(partName, []);
+        vrmPartMeshes.get(partName).push(obj);
+
+        const isFaceMesh = faceMeshNames.has(partName) || exprBoundMeshes.has(obj);
+        if (!isFaceMesh && obj.morphTargetDictionary && obj.morphTargetInfluences) {
+          for (const [mName, idx] of Object.entries(obj.morphTargetDictionary)) {
+            if (skipMorphRe.test(mName)) continue;
+            if (!vrmMorphTargets.has(mName)) vrmMorphTargets.set(mName, []);
+            vrmMorphTargets.get(mName).push({ mesh: obj, index: idx });
+          }
+        }
+      });
+
+      initBodyOcclusionMask();
+      applyAutoAntiClipping();
+
+      const meshes = [];
+      for (const [name, list] of vrmPartMeshes.entries()) {
+        meshes.push({
+          name,
+          label: FRIENDLY_PART_LABELS[name] || name,
+          visible: list.some(m => m.visible),
+          isCore: name === 'Body' || name === 'Milltina_body' || name === 'Milltina_body_feet'
+        });
+      }
+      // Sort: clothes first, then accessories/hair, then core body/face
+      meshes.sort((a, b) => {
+        const rank = (x) => x.isCore ? 3 : (x.name.includes('cloth') ? 0 : (x.name.includes('hair') ? 2 : 1));
+        const d = rank(a) - rank(b);
+        return d !== 0 ? d : a.name.localeCompare(b.name);
+      });
+
+      const morphs = [];
+      for (const [mName, targets] of vrmMorphTargets.entries()) {
+        const curVal = targets[0]?.mesh?.morphTargetInfluences?.[targets[0].index] ?? 0;
+        morphs.push({ name: mName, value: curVal });
+      }
+      // Sort morphs: Breasts/Body first, then Hair/Outfit, then Shrink
+      morphs.sort((a, b) => {
+        const rank = (n) => /breast|flat chest/i.test(n) ? 0 : (/waist|thigh|hair/i.test(n) ? 1 : (/shrink/i.test(n) ? 3 : 2));
+        const d = rank(a.name) - rank(b.name);
+        return d !== 0 ? d : a.name.localeCompare(b.name);
+      });
+      const baseSupported = getSupportedChestPresets();
+      const hasChestPresets = baseSupported.length > 1;
+
+      window.chrome?.webview?.postMessage({
+        type: 'vrmParts',
+        meshes,
+        morphs,
+        hasChestPresets
+      });
+      postChestSupport();
+    }
+
+    window.__setVrmMeshVisible = (partName, visible) => {
+      const list = vrmPartMeshes.get(partName);
+      if (!list) return false;
+      if (partName === 'Milltina_body_feet') userTouchedFeet = true;
+      if (partName === 'Milltina_cloth_shoes') userTouchedFeet = false;
+      const vis = Boolean(visible);
+      for (const m of list) m.visible = vis;
+      applyAutoAntiClipping();
+      return true;
+    };
+
+    window.__setVrmMorph = (morphName, value) => {
+      const v = Math.max(0, Math.min(1, Number(value) || 0));
+      manualMorphOverrides.set(morphName, v);
+      return setMorphRaw(morphName, v);
+    };
+
+    window.__setVrmChestPreset = (preset) => {
+      currentChestPreset = String(preset || 'normal').toLowerCase();
+      // Clear manual overrides on chest morphs so preset takes clean effect
+      for (const k of Array.from(manualMorphOverrides.keys())) {
+        if (/breast|flat chest/i.test(k)) manualMorphOverrides.delete(k);
+      }
+      applyAutoAntiClipping();
+      return true;
+    };
+
+    window.__applyVrmOutfit = (state) => {
+      if (!state || typeof state !== 'object') return false;
+      const hiddenSet = new Set(Array.isArray(state.hidden) ? state.hidden : []);
+      hiddenSet.delete('Body');
+      hiddenSet.delete('Milltina_body');
+      for (const [partName, list] of vrmPartMeshes.entries()) {
+        const vis = !hiddenSet.has(partName);
+        for (const m of list) m.visible = vis;
+      }
+      userTouchedFeet = hiddenSet.has('Milltina_body_feet');
+      manualMorphOverrides.clear();
+      if (state.chestPreset) currentChestPreset = String(state.chestPreset).toLowerCase();
+      else currentChestPreset = 'normal';
+      if (state.morphs && typeof state.morphs === 'object') {
+        for (const [k, v] of Object.entries(state.morphs)) {
+          manualMorphOverrides.set(k, Math.max(0, Math.min(1, Number(v) || 0)));
+          setMorphRaw(k, v);
+        }
+      }
+      applyAutoAntiClipping();
+      if (state.outfitGlbUrl) {
+        window.__loadVrmOutfitGlb(state.outfitGlbUrl);
+      }
+      return true;
+    };
+
+    window.__resetVrmOutfit = () => {
+      userTouchedFeet = false;
+      unmountCurrentOutfitGlb();
+      for (const list of vrmPartMeshes.values()) {
+        for (const m of list) m.visible = true;
+      }
+      manualMorphOverrides.clear();
+      currentChestPreset = 'normal';
+      for (const mName of vrmMorphTargets.keys()) setMorphRaw(mName, 0);
+      applyAutoAntiClipping();
+      return true;
+    };
+
+    // ---- Dynamic Runtime Outfit .glb Mounting & Skeleton Rebinding (Route A) ----
+    let mountedOutfitGroup = null;
+    let mountedOutfitUrl = '';
+    const vrmRestBoneMap = new Map(); // boneName -> { bone, inverse }
+
+    function cacheVrmRestSkeleton(vrm) {
+      vrmRestBoneMap.clear();
+      vrm.scene.traverse((obj) => {
+        if (obj.isSkinnedMesh && obj.skeleton) {
+          const bones = obj.skeleton.bones;
+          const invs = obj.skeleton.boneInverses;
+          for (let i = 0; i < bones.length; i++) {
+            const b = bones[i];
+            if (b && b.name && invs[i] && !vrmRestBoneMap.has(b.name)) {
+              vrmRestBoneMap.set(b.name, { bone: b, inverse: invs[i].clone() });
+            }
+          }
+        }
+      });
+    }
+
+    function unmountCurrentOutfitGlb() {
+      if (mountedOutfitGroup && currentVrm) {
+        currentVrm.scene.remove(mountedOutfitGroup);
+        mountedOutfitGroup.traverse((o) => {
+          if (o.isMesh) {
+            o.geometry?.dispose?.();
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            for (const m of mats) m?.dispose?.();
+          }
+        });
+      }
+      mountedOutfitGroup = null;
+      mountedOutfitUrl = '';
+    }
+
+    function findMatchingVrmBone(outfitBone) {
+      let cur = outfitBone;
+      while (cur) {
+        if (cur.name && vrmRestBoneMap.has(cur.name)) {
+          return vrmRestBoneMap.get(cur.name);
+        }
+        cur = cur.parent;
+      }
+      // Fallback to Hips
+      return vrmRestBoneMap.get('Hips') || vrmRestBoneMap.values().next().value || null;
+    }
+
+    function getSupportedChestPresets() {
+      // Dynamically inspect ACTUAL morph targets on the loaded VRM (never hardcoded!)
+      const morphKeys = Array.from(vrmMorphTargets.keys()).map(k => k.toLowerCase());
+      const vrmHas = (pred) => morphKeys.some(pred);
+      let hasFlat = vrmHas(ml => (ml.includes('breast') && ml.includes('flat')) || ml.includes('flat chest'));
+      let hasSmall = vrmHas(ml => ml.includes('breast') && ml.includes('small'));
+      let hasBig = vrmHas(ml => ml.includes('breasts_big') || ml.includes('breast_big') || ml.includes('breast_boost'));
+      let hasCow = vrmHas(ml => ml.includes('breast') && ml.includes('cow'));
+
+      // If an external .glb outfit is mounted, intersect with what that outfit supports
+      if (mountedOutfitGroup) {
+        let oFlat = false, oSmall = false, oBig = false, oCow = false;
+        mountedOutfitGroup.traverse((o) => {
+          if (!o.isMesh || !o.morphTargetDictionary) return;
+          for (const mName of Object.keys(o.morphTargetDictionary)) {
+            const ml = mName.toLowerCase();
+            if ((ml.includes('breast') && ml.includes('flat')) || ml.includes('flat chest')) oFlat = true;
+            if (ml.includes('breast') && ml.includes('small')) oSmall = true;
+            if (ml.includes('breasts_big') || ml.includes('breast_big') || ml.includes('breast_boost')) oBig = true;
+            if (ml.includes('breast') && ml.includes('cow')) oCow = true;
+          }
+        });
+        hasFlat = hasFlat && oFlat;
+        hasSmall = hasSmall && oSmall;
+        hasBig = hasBig && oBig;
+        hasCow = hasCow && oCow;
+      }
+
+      const supported = ['normal'];
+      if (hasFlat) supported.push('flat');
+      if (hasSmall) supported.push('small');
+      if (hasBig) supported.push('big');
+      if (hasCow) supported.push('cow');
+      return supported;
+    }
+
+    function postChestSupport() {
+      const presets = getSupportedChestPresets();
+      if (!presets.includes(currentChestPreset)) {
+        currentChestPreset = 'normal';
+        applyAutoAntiClipping();
+      }
+      window.chrome?.webview?.postMessage({
+        type: 'vrmChestSupport',
+        presets,
+        current: currentChestPreset
+      });
+    }
+
+    // ---- Real-time VRM Lighting / Contrast / Rim-Light / MToon Shadow Calibration (no re-export needed!) ----
+    let savedLighting = { exposure: 1.0, contrast: 1.06, rim: 0.75, shadowLift: 0.35, shadeShift: 0.0 };
+    let baseExposure = 0.96;
+
+    window.__setVrmLighting = (exposure, contrast, rim, shadowLift, shadeShift) => {
+      savedLighting = {
+        exposure: Math.max(0.5, Math.min(1.6, Number(exposure) || 1.0)),
+        contrast: Math.max(0.7, Math.min(1.5, Number(contrast) || 1.06)),
+        rim: Math.max(0.0, Math.min(2.0, Number(rim) ?? 0.75)),
+        shadowLift: Math.max(0.0, Math.min(1.0, Number(shadowLift) ?? 0.35)),
+        shadeShift: Math.max(-0.5, Math.min(0.5, Number(shadeShift) ?? 0.0))
+      };
+      window.__applySavedLighting();
+    };
+
+    window.__applySavedLighting = () => {
+      renderer.toneMappingExposure = baseExposure * savedLighting.exposure;
+      rimLight.intensity = savedLighting.rim * 1.6;
+      // Gentle studio fill/hemi boost driven by Shadow Lift so dark stockings & outfits stay sculpted instead of crushed black
+      fillLight.intensity = 0.26 + savedLighting.shadowLift * 0.42;
+      hemiLight.intensity = 0.36 + savedLighting.shadowLift * 0.38;
+
+      // Drive ALL VRM MToon materials directly (parametric Fresnel rim sheen + shadow lift + shade shift!)
+      if (currentVrm && currentVrm.scene) {
+        const rimAmt = savedLighting.rim;
+        const lift = savedLighting.shadowLift;
+        const shiftDelta = savedLighting.shadeShift;
+        currentVrm.scene.traverse((o) => {
+          if (!o.isMesh || !o.material) return;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) {
+            if (!m || !(m.isMToonMaterial || m.type === 'MToonMaterial')) continue;
+            const mn = (m.name || o.name || '').toLowerCase();
+            const isFace = mn.includes('face') || mn.includes('eye') || mn.includes('skin') || mn === 'body';
+
+            // Cache original MToon baseline once per material
+            if (!m.userData._origMToon) {
+              m.userData._origMToon = {
+                shadeColor: m.shadeColorFactor ? m.shadeColorFactor.clone() : new THREE.Color(0.75, 0.72, 0.78),
+                shadeShift: typeof m.shadingShiftFactor === 'number' ? m.shadingShiftFactor : -0.10,
+                rimColor: m.parametricRimColorFactor ? m.parametricRimColorFactor.clone() : new THREE.Color(0, 0, 0)
+              };
+            }
+            const orig = m.userData._origMToon;
+
+            // 1. MToon Fresnel silk/fabric rim light (sculpts dark stockings, outfits & hair!)
+            if (m.parametricRimColorFactor) {
+              const rScale = isFace ? (rimAmt * 0.05) : (rimAmt * 0.28);
+              m.parametricRimColorFactor.setRGB(
+                Math.min(1, orig.rimColor.r + rScale * 0.90),
+                Math.min(1, orig.rimColor.g + rScale * 0.95),
+                Math.min(1, orig.rimColor.b + rScale * 1.10)
+              );
+              if (typeof m.parametricRimFresnelPowerFactor === 'number') m.parametricRimFresnelPowerFactor = 3.2;
+              if (typeof m.parametricRimLiftFactor === 'number') m.parametricRimLiftFactor = isFace ? 0.0 : Math.min(0.14, rimAmt * 0.06);
+              if (typeof m.rimLightingMixFactor === 'number') m.rimLightingMixFactor = 0.35;
+            }
+
+            // 2. Shadow lift: gently raise dark shadeColorFactor without washing out midtones
+            if (m.shadeColorFactor) {
+              const liftStrength = isFace ? (lift * 0.25) : (lift * 0.55);
+              m.shadeColorFactor.setRGB(
+                orig.shadeColor.r + (0.94 - orig.shadeColor.r) * liftStrength,
+                orig.shadeColor.g + (0.92 - orig.shadeColor.g) * liftStrength,
+                orig.shadeColor.b + (0.96 - orig.shadeColor.b) * liftStrength
+              );
+            }
+
+            // 3. Shading shift: adjust lit/shadow boundary crispness
+            if (typeof m.shadingShiftFactor === 'number') {
+              m.shadingShiftFactor = Math.max(-0.95, Math.min(0.95, orig.shadeShift + shiftDelta));
+            }
+            m.needsUpdate = true;
+          }
+        });
+      }
+
+      // Also update cloth specular sheen on any mounted outfit so the Rim slider visibly sculpts dark fabrics!
+      if (mountedOutfitGroup) {
+        const specVal = Math.min(0.24, 0.03 + savedLighting.rim * 0.09);
+        mountedOutfitGroup.traverse((o) => {
+          if (!o.isMesh || !o.material) return;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) {
+            if (m.isMeshPhongMaterial && m.specular) {
+              m.specular.setRGB(specVal, specVal, specVal * 1.08);
+            }
+          }
+        });
+      }
+      canvas.style.filter = Math.abs(savedLighting.contrast - 1.0) > 0.005
+        ? `contrast(${savedLighting.contrast.toFixed(2)})`
+        : '';
+    };
+
+    // Lift crushed-black fabric textures slightly so knitted ribs, pleats & shadows stay clearly readable
+    function enhanceDarkOutfitTexture(tex) {
+      if (!tex || !tex.image) return tex;
+      try {
+        const img = tex.image;
+        const w = img.width || img.naturalWidth || 0;
+        const h = img.height || img.naturalHeight || 0;
+        if (!w || !h) return tex;
+        // Quick 32x32 luminance probe
+        const probe = document.createElement('canvas');
+        probe.width = 32; probe.height = 32;
+        const pctx = probe.getContext('2d');
+        pctx.drawImage(img, 0, 0, 32, 32);
+        const pd = pctx.getImageData(0, 0, 32, 32).data;
+        let sum = 0, cnt = 0;
+        for (let i = 0; i < pd.length; i += 4) {
+          if (pd[i + 3] < 20) continue;
+          sum += (0.299 * pd[i] + 0.587 * pd[i + 1] + 0.114 * pd[i + 2]) / 255;
+          cnt++;
+        }
+        const avgLum = cnt > 0 ? sum / cnt : 1.0;
+        if (avgLum >= 0.24) return tex; // Not a dark texture, keep untouched
+
+        // Lift dark fabric curve: lift floor + gamma 0.68 so black knit/pleats show crisp contrast!
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const d = imgData.data;
+        const lut = new Uint8Array(256);
+        for (let v = 0; v < 256; v++) {
+          const n = v / 255;
+          // Gentle matte-cloth shadow lift (preserves cotton/wool softness, zero leather glare)
+          const lifted = Math.min(1, Math.pow(n, 0.78) * 0.90 + 0.05);
+          lut[v] = Math.round(lifted * 255);
+        }
+        for (let i = 0; i < d.length; i += 4) {
+          d[i] = lut[d[i]];
+          d[i + 1] = lut[d[i + 1]];
+          d[i + 2] = lut[d[i + 2]];
+        }
+        ctx.putImageData(imgData, 0, 0);
+        tex.image = c;
+        tex.needsUpdate = true;
+      } catch {}
+      return tex;
+    }
+
+    function convertOutfitMaterialToCrispCloth(mat) {
+      if (!mat) return mat;
+      const baseMap = mat.map ? enhanceDarkOutfitTexture(mat.map) : null;
+      const col = mat.color ? mat.color.clone() : new THREE.Color(1, 1, 1);
+      if (!baseMap) {
+        const lum = col.r * 0.299 + col.g * 0.587 + col.b * 0.114;
+        if (lum < 0.16) col.setRGB(0.20, 0.20, 0.23);
+      }
+      const specVal = Math.min(0.22, 0.03 + savedLighting.rim * 0.08);
+      const phong = new THREE.MeshPhongMaterial({
+        name: mat.name,
+        color: col,
+        map: baseMap,
+        normalMap: mat.normalMap || null,
+        normalScale: mat.normalMap ? new THREE.Vector2(1.25, 1.25) : new THREE.Vector2(1, 1),
+        specular: new THREE.Color(specVal, specVal, specVal * 1.05),
+        shininess: 7,
+        side: THREE.DoubleSide,
+        transparent: Boolean(mat.transparent),
+        opacity: mat.opacity ?? 1.0,
+        alphaTest: mat.alphaTest ?? 0,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2
+      });
+      return phong;
+    }
+
+    window.__loadVrmOutfitGlb = async (url) => {
+      if (!currentVrm) return false;
+      const cleanUrl = String(url || '').trim();
+
+      if (!cleanUrl) {
+        unmountCurrentOutfitGlb();
+        for (const sk of ['Shrink_Knees', 'Shrink_Lower_leg', 'Shrink_Upper_leg_2', 'Shrink_Chest_1', 'Shrink_Spine_1', 'Shrink_Hip', 'Shrink_Upper_arm', 'Shrink_Low_arm']) {
+          setMorphRaw(sk, 0);
+        }
+        // Restore default clothing meshes
+        for (const [partName, list] of vrmPartMeshes.entries()) {
+          if (partName.includes('cloth')) {
+            for (const m of list) m.visible = true;
+          }
+        }
+        applyAutoAntiClipping();
+        applyAutoAntiClipping();
+        postChestSupport();
+        return true;
+      }
+
+      if (vrmRestBoneMap.size === 0) cacheVrmRestSkeleton(currentVrm);
+
+      try {
+        const loader = new GLTFLoader();
+        const gltf = await loader.loadAsync(cleanUrl);
+        gltf.scene.updateMatrixWorld(true);
+
+        unmountCurrentOutfitGlb();
+
+        const isVrm0 = String(currentVrm.meta?.metaVersion || '0') === '0';
+        const rAlign = isVrm0 ? new THREE.Matrix4().makeRotationY(Math.PI) : new THREE.Matrix4();
+        const group = new THREE.Group();
+        group.name = '__mounted_outfit__';
+
+        const outfitMeshes = [];
+        gltf.scene.traverse((obj) => {
+          if (obj.isSkinnedMesh) outfitMeshes.push(obj);
+        });
+
+        for (const sm of outfitMeshes) {
+          const restMeshWorld = sm.matrixWorld.clone();
+          // Fix komachi_china's FBX shoe-node offset (measured: heel -4.5cm Z, sole -3.6cm Y vs Milltina_body)
+          if ((cleanUrl.toLowerCase().includes('komachi') || cleanUrl.toLowerCase().includes('china')) && (sm.name || '').toLowerCase() === 'shoes') {
+            restMeshWorld.premultiply(new THREE.Matrix4().makeTranslation(0, 0.030, 0.045));
+          }
+          const oldBones = sm.skeleton ? sm.skeleton.bones : [];
+          const newBones = [];
+          const newInverses = [];
+
+          for (let i = 0; i < oldBones.length; i++) {
+            const match = findMatchingVrmBone(oldBones[i]);
+            if (match) {
+              newBones.push(match.bone);
+              // Exact rest-pose rebinding: cancels FBX vs VRM bone-orientation differences completely!
+              const inv = match.inverse.clone().multiply(rAlign).multiply(restMeshWorld);
+              newInverses.push(inv);
+            }
+          }
+
+          if (newBones.length === 0) continue;
+
+          // Convert PBR outfit materials to crisp Blinn-Phong cloth shading + dark-fabric curve lift
+          // (avoids PBR 1/PI darkening & missing envMap, bringing out every black knit rib & pleat!)
+          const finalMat = Array.isArray(sm.material)
+            ? sm.material.map(convertOutfitMaterialToCrispCloth)
+            : convertOutfitMaterialToCrispCloth(sm.material);
+
+          const newMesh = new THREE.SkinnedMesh(sm.geometry, finalMat);
+          newMesh.name = sm.name;
+          newMesh.frustumCulled = false;
+          newMesh.morphTargetDictionary = sm.morphTargetDictionary;
+          newMesh.morphTargetInfluences = sm.morphTargetInfluences ? sm.morphTargetInfluences.slice() : undefined;
+          const newSkel = new THREE.Skeleton(newBones, newInverses);
+          newMesh.bind(newSkel, new THREE.Matrix4());
+          group.add(newMesh);
+
+          // Also sync current chest preset morphs onto the newly mounted outfit if it has them!
+          if (newMesh.morphTargetDictionary && newMesh.morphTargetInfluences) {
+            for (const [mName, idx] of Object.entries(newMesh.morphTargetDictionary)) {
+              const ml = mName.toLowerCase();
+              if (currentChestPreset === 'flat' && ((ml.includes('breast') && ml.includes('flat')) || ml.includes('flat chest'))) newMesh.morphTargetInfluences[idx] = 1;
+              else if (currentChestPreset === 'small' && ml.includes('breast') && ml.includes('small')) newMesh.morphTargetInfluences[idx] = 1;
+              else if (currentChestPreset === 'big' && (ml.includes('breasts_big') || ml.includes('breast_big'))) newMesh.morphTargetInfluences[idx] = 1;
+              else if (currentChestPreset === 'cow' && ml.includes('breast') && ml.includes('cow')) newMesh.morphTargetInfluences[idx] = 1;
+            }
+          }
+        }
+
+        currentVrm.scene.add(group);
+        mountedOutfitGroup = group;
+        mountedOutfitUrl = cleanUrl;
+        try { attachSkirtDrapeToRoot(group, true); } catch (e) {}
+
+        // Auto-hide default Milltina clothing meshes when mounting an external outfit
+        for (const [partName, list] of vrmPartMeshes.entries()) {
+          if (partName.includes('cloth')) {
+            for (const m of list) m.visible = false;
+          }
+        }
+        // Geometry-aware per-outfit anti-clipping:
+        // Never use Shrink_Chest_1 / Shrink_Spine_1 / Shrink_Clothes_on (they collapse torso/arms to zero!).
+        // Instead, inspect the outfit's actual rest-pose bounding box to see if it covers feet/lower legs.
+        const ul = cleanUrl.toLowerCase();
+        const meshNames = outfitMeshes.map(m => (m.name || '').toLowerCase());
+        const isStirrup = ul.includes('wooly') || ul.includes('winter') || meshNames.some(n => /stirrup/i.test(n));
+        const isOpenSandal = ul.includes('fda') || meshNames.some(n => /sandal|geta/i.test(n));
+
+        let minFootY = Infinity;
+        for (const sm of outfitMeshes) {
+          sm.geometry?.computeBoundingBox?.();
+          const bb = sm.geometry?.boundingBox;
+          if (bb && bb.min.y < minFootY) minFootY = bb.min.y;
+        }
+        const coversFeet = minFootY < 0.14;
+
+        for (const sk of [
+          'Shrink_Clothes_on', 'Shrink_Sock_on', 'Shrink_Foot', 'Shrink_Ankle',
+          'Shrink_Knees', 'Shrink_Lower_leg', 'Shrink_Upper_leg_2',
+          'Shrink_Chest_1', 'Shrink_Spine_1', 'Shrink_Hip',
+          'Shrink_Upper_arm', 'Shrink_Low_arm', 'Foot_heel', 'Sock_squeeze'
+        ]) {
+          setMorphRaw(sk, 0);
+        }
+
+        if (isStirrup) {
+          // Stirrup socks: keep bare feet intact, shrink knees/calves/ankles slightly
+          setBodyMaskBelowY(0);
+          setMorphRaw('Shrink_Knees', 1);
+          setMorphRaw('Shrink_Lower_leg', 1);
+          setMorphRaw('Shrink_Ankle', 1);
+          setMorphRaw('Sock_squeeze', 1);
+        } else if (ul.includes('komachi') || ul.includes('china')) {
+          // Low kitten heel: keep full instep (Shrink_Foot=0), gentle Foot_heel=0.15, mask only bottom sole tip (y < 0.032)
+          setBodyMaskBelowY(0.032);
+          setMorphRaw('Foot_heel', 0.45);
+          setMorphRaw('Shrink_Foot', 0);
+        } else if (isOpenSandal) {
+          setBodyMaskBelowY(0);
+          setMorphRaw('Foot_heel', 1);
+        } else if (coversFeet) {
+          // Opaque boots / thigh-high socks / cat-paw socks (cross_maid, secret_cats, rusty, unchain, etc.):
+          // Use clean AAO-style triangle masking below knees instead of spiky Shrink_Sock_on!
+          setBodyMaskBelowY(0.36);
+          if (mountedOutfitGroup) {
+            mountedOutfitGroup.traverse((o) => {
+              if (!o.isMesh || !o.morphTargetDictionary || !o.morphTargetInfluences) return;
+              for (const [mName, idx] of Object.entries(o.morphTargetDictionary)) {
+                const ml = mName.toLowerCase();
+                if (ml === 'foot_heel' || ml === 'shrink_foot' || ml === 'shoes_on' || ml === 'boots_on') {
+                  o.morphTargetInfluences[idx] = 1;
+                }
+              }
+            });
+          }
+        } else {
+          setBodyMaskBelowY(0);
+        }
+        applyAutoAntiClipping();
+        postChestSupport();
+        return true;
+      } catch (err) {
+        console.error('Failed to mount outfit GLB:', err);
+        window.__showSpeechBubble?.('外挂服装加载失败：' + (err?.message || err));
+        return false;
+      }
+    };
+
+    // ---- Lightweight WebSocket Control Protocol Receiver (maibot-pet-ws/1.0) ----
+    let protoEmoTimer = null;
+    window.__petProto = {
+      handle(msg) {
+        if (!msg || !msg.type) return;
+        const t = String(msg.type).toLowerCase();
+
+        if (t === 'text' || t === 'cmd.screen.display') {
+          const mode = String(msg.mode || 'show').toLowerCase();
+          const txt = msg.text || '';
+          if (msg.card && (Array.isArray(msg.card.groups) || Array.isArray(msg.card.items))) {
+            window.__showRichCard?.(msg.card, msg.duration_sec ?? msg.duration ?? 12);
+          } else if (mode === 'clear') {
+            bub.style.opacity = '0';
+          } else if (mode === 'thinking') {
+            window.__resetSpeechBubble?.();
+          } else if (mode === 'append') {
+            window.__appendSpeechBubble?.(String(txt));
+          } else if (txt) {
+            if (msg.is_poke) window.__showPokeBubble?.(String(txt));
+            else window.__showSpeechBubble?.(String(txt));
+          }
+          if (msg.expression) {
+            currentEmotion = normalizeEmotion(msg.expression);
+            const dur = Number(msg.duration || msg.duration_sec || 0);
+            if (dur > 0) {
+              if (protoEmoTimer) clearTimeout(protoEmoTimer);
+              protoEmoTimer = setTimeout(() => { if (!isPlayingAudio) currentEmotion = 'neutral'; }, dur * 1000);
+            }
+          }
+        } else if (t === 'state.brain_stage') {
+          const st = String(msg.stage || '').toLowerCase();
+          if (st.includes('planner') || st.includes('工具') || st.includes('think')) {
+            // Never overwrite an active reply or audio playback with "思考中..."!
+            if (!bubbleBusyWithReply && !isTyping && !isPlayingAudio) {
+              window.__resetSpeechBubble?.();
+            }
+          } else if (st.includes('空闲') || st.includes('idle') || st.includes('等待')) {
+            if (!isPlayingAudio && document.getElementById('l2d-thinking-line')) {
+              bubbleBusyWithReply = false;
+              bub.style.opacity = '0';
+            }
+          }
+        } else if (t === 'expression' || t === 'cmd.expression') {
+          currentEmotion = normalizeEmotion(msg.name ?? msg.expression ?? 'neutral');
+          const dur = Number(msg.duration || msg.duration_sec || 0);
+          if (protoEmoTimer) clearTimeout(protoEmoTimer);
+          if (dur > 0) {
+            protoEmoTimer = setTimeout(() => { if (!isPlayingAudio) currentEmotion = 'neutral'; }, dur * 1000);
+          }
+        } else if (t === 'motion' || t === 'cmd.motion') {
+          const q = msg.name ?? msg.motion ?? msg.index ?? 'random';
+          playVrmaByQuery(q, msg.fade ?? 0.3);
+        } else if (t === 'audio' || t === 'cmd.speak' || t === 'cmd.speaker.speak') {
+          const mode = String(msg.stream_mode || msg.mode || 'show').toLowerCase();
+          if (msg.motion !== undefined && msg.motion !== null && msg.motion !== '') {
+            playVrmaByQuery(msg.motion, msg.fade ?? 0.3);
+          }
+          const b64 = msg.data || msg.audio_base64 || msg.audio || '';
+          const url = msg.url || msg.audio_url || '';
+          if (b64 || url) {
+            // Pass text into audioQueue so text & audio start in exact lockstep at src.start(0)
+            audioQueue.push({
+              audioBase64: b64,
+              audioUrl: url,
+              text: msg.text ? String(msg.text) : '',
+              textMode: mode,
+              isPoke: Boolean(msg.is_poke),
+              expressions: msg.expression ? [msg.expression] : null
+            });
+            playNextAudio();
+          } else {
+            if (msg.text) {
+              if (msg.is_poke) window.__showPokeBubble?.(String(msg.text));
+              else if (mode === 'append') window.__appendSpeechBubble?.(String(msg.text));
+              else window.__showSpeechBubble?.(String(msg.text));
+            }
+            if (msg.expression) currentEmotion = normalizeEmotion(msg.expression);
+          }
+        }
+      }
+    };
+
+    loadVrm(vrmUrl);
+  </script>
+</body>
+</html>
