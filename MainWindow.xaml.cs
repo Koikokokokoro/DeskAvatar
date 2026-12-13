@@ -90,6 +90,8 @@ public class PetConfig
     public bool HotkeyChatSingleUse { get; set; } = true;
     public bool HotkeyChatRespawnOnRepeat { get; set; } = true;
     public List<string> DisabledPlugins { get; set; } = new();
+    public List<StartupPluginCommandItem> StartupPluginCommands { get; set; } = new();
+    public bool StartupPluginCommandsCustomized { get; set; } = false;
     public Dictionary<string, VrmOutfitState> ModelOutfits { get; set; } = new();
     public double VrmExposure { get; set; } = 1.00;
     public double VrmContrast { get; set; } = 1.06;
@@ -260,7 +262,11 @@ public partial class MainWindow : Window
             () => Config.DisabledPlugins,
             () => ($"ws://127.0.0.1:{Config.WsPort}/ws", Config.WsToken)
         );
-        _pluginManager.RunStartupPlugins($"ws://127.0.0.1:{Config.WsPort}/ws", Config.WsToken);
+        _pluginManager.RunStartupPlugins(
+            $"ws://127.0.0.1:{Config.WsPort}/ws",
+            Config.WsToken,
+            Config.StartupPluginCommands,
+            Config.StartupPluginCommandsCustomized);
 
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
@@ -315,6 +321,13 @@ public partial class MainWindow : Window
 
     public void SaveConfigPublic() => SaveConfig();
 
+    public void RestoreConfigFromSnapshot(PetConfig snapshot)
+    {
+        Config = snapshot;
+        SaveConfig();
+        ApplyWindowExStyles();
+    }
+
     public async Task SetSelectedMicAsync(string micName)
     {
         Config.SelectedMic = micName;
@@ -359,8 +372,82 @@ public partial class MainWindow : Window
         _pluginManager.Discover(Config.DisabledPlugins);
     }
 
-    public bool RunPluginNow(string pluginId)
-        => _pluginManager.RunPluginNow(pluginId, $"ws://127.0.0.1:{Config.WsPort}/ws", Config.WsToken);
+    public bool RunPluginNow(string pluginId, string command = "", string args = "")
+        => _pluginManager.RunPluginNow(pluginId, $"ws://127.0.0.1:{Config.WsPort}/ws", Config.WsToken, command, args);
+
+    public List<StartupPluginCommandItem> GetEffectiveStartupCommands()
+    {
+        if (Config.StartupPluginCommandsCustomized)
+            return Config.StartupPluginCommands ??= new List<StartupPluginCommandItem>();
+
+        var list = new List<StartupPluginCommandItem>();
+        foreach (var p in _pluginManager.Plugins)
+        {
+            if (p.Enabled && p.OneShot && p.RunOnStartup && p.Runtime == "ws-external")
+            {
+                list.Add(new StartupPluginCommandItem
+                {
+                    PluginId = p.Id,
+                    Command = p.Commands.FirstOrDefault()?.Name ?? "",
+                    Args = ""
+                });
+            }
+        }
+        return list;
+    }
+
+    public void EnsureStartupCommandsInitialized()
+    {
+        if (!Config.StartupPluginCommandsCustomized)
+        {
+            Config.StartupPluginCommands = GetEffectiveStartupCommands();
+            Config.StartupPluginCommandsCustomized = true;
+        }
+    }
+
+    public void SetStartupCommandEnabled(string pluginId, string command, bool enabled)
+    {
+        EnsureStartupCommandsInitialized();
+        var cmdNorm = (command ?? "").Trim();
+        Config.StartupPluginCommands.RemoveAll(x =>
+            string.Equals(x.PluginId, pluginId, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals((x.Command ?? "").Trim(), cmdNorm, StringComparison.OrdinalIgnoreCase));
+        if (enabled)
+        {
+            Config.StartupPluginCommands.Add(new StartupPluginCommandItem
+            {
+                PluginId = pluginId,
+                Command = cmdNorm,
+                Args = ""
+            });
+        }
+        SaveConfig();
+    }
+
+    public void MoveStartupCommand(int index, int delta)
+    {
+        EnsureStartupCommandsInitialized();
+        var list = Config.StartupPluginCommands;
+        int target = index + delta;
+        if (index < 0 || index >= list.Count || target < 0 || target >= list.Count) return;
+        (list[index], list[target]) = (list[target], list[index]);
+        SaveConfig();
+    }
+
+    public void RemoveStartupCommandAt(int index)
+    {
+        EnsureStartupCommandsInitialized();
+        var list = Config.StartupPluginCommands;
+        if (index < 0 || index >= list.Count) return;
+        list.RemoveAt(index);
+        SaveConfig();
+    }
+
+    public void RunStartupSequenceNow()
+    {
+        var seq = GetEffectiveStartupCommands();
+        _pluginManager.RunStartupSequenceNow($"ws://127.0.0.1:{Config.WsPort}/ws", Config.WsToken, seq);
+    }
 
     public int HotReloadPlugins()
         => _pluginManager.HotReload(Config.DisabledPlugins, $"ws://127.0.0.1:{Config.WsPort}/ws", Config.WsToken);
@@ -412,10 +499,21 @@ public partial class MainWindow : Window
 
     private void SetupTrayIcon()
     {
+        System.Drawing.Icon trayIco = SystemIcons.Application;
+        try
+        {
+            var icoPath = Path.Combine(AppContext.BaseDirectory, "assets", "app_icon.ico");
+            if (File.Exists(icoPath))
+                trayIco = new System.Drawing.Icon(icoPath);
+            else
+                trayIco = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? "") ?? SystemIcons.Application;
+        }
+        catch { }
+
         _trayIcon = new WinForms.NotifyIcon
         {
-            Icon = SystemIcons.Application,
-            Text = "日和 Live2D 竖屏桌宠",
+            Icon = trayIco,
+            Text = "DeskAvatar",
             Visible = true
         };
         var menu = new WinForms.ContextMenuStrip();

@@ -29,6 +29,10 @@
       0% { opacity: 0; transform: translateY(24px) scale(0.88); }
       100% { opacity: 1; transform: translateY(0) scale(1); }
     }
+    @keyframes bubblePopOut {
+      0% { opacity: 1; transform: translateY(0) scale(1); }
+      100% { opacity: 0; transform: translateY(-18px) scale(0.90); }
+    }
     .pet-bubble-item {
       box-sizing: border-box; width: fit-content; max-width: 360px; min-width: 120px;
       padding: 12px 17px; margin-bottom: 8px;
@@ -40,16 +44,13 @@
       opacity: 1; transform: translateY(0) scale(1);
       animation: bubblePopIn 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
       transition:
-        opacity 0.42s ease,
-        transform 0.46s cubic-bezier(0.22, 1, 0.36, 1),
         max-height 0.46s cubic-bezier(0.22, 1, 0.36, 1),
         margin-bottom 0.46s cubic-bezier(0.22, 1, 0.36, 1),
         padding 0.46s cubic-bezier(0.22, 1, 0.36, 1),
         border-width 0.36s ease;
     }
     .pet-bubble-item.leaving {
-      animation: none;
-      opacity: 0; transform: translateY(-16px) scale(0.92);
+      animation: bubblePopOut 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards;
       max-height: 0 !important; margin-bottom: 0 !important;
       padding-top: 0 !important; padding-bottom: 0 !important;
       border-width: 0 !important; pointer-events: none;
@@ -188,14 +189,9 @@
 
     const syncBubbleContainerVisibility = () => {
       const hasLive = activeBubbles.some(b => !b.leaving);
-      if (!hasLive && !isTyping && typingQueue.length === 0 && !window.__petState.editing) {
+      if (!hasLive && bub.children.length === 0 && !isTyping && typingQueue.length === 0 && !window.__petState.editing) {
         bubbleBusyWithReply = false;
-        bub.style.opacity = '0';
-        setTimeout(() => {
-          if (activeBubbles.length === 0 && !isTyping && typingQueue.length === 0 && !window.__petState.editing) {
-            bub.style.display = 'none';
-          }
-        }, 300);
+        bub.style.display = 'none';
       }
     };
 

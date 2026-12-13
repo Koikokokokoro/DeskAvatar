@@ -75,6 +75,16 @@
         transform: translateY(0) scale(1);
       }
     }
+    @keyframes bubblePopOut {
+      0% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+      100% {
+        opacity: 0;
+        transform: translateY(-18px) scale(0.90);
+      }
+    }
     .pet-bubble-item {
       box-sizing: border-box;
       width: fit-content;
@@ -99,17 +109,13 @@
       transform: translateY(0) scale(1);
       animation: bubblePopIn 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
       transition:
-        opacity 0.42s ease,
-        transform 0.46s cubic-bezier(0.22, 1, 0.36, 1),
         max-height 0.46s cubic-bezier(0.22, 1, 0.36, 1),
         margin-bottom 0.46s cubic-bezier(0.22, 1, 0.36, 1),
         padding 0.46s cubic-bezier(0.22, 1, 0.36, 1),
         border-width 0.36s ease;
     }
     .pet-bubble-item.leaving {
-      animation: none;
-      opacity: 0;
-      transform: translateY(-16px) scale(0.92);
+      animation: bubblePopOut 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards;
       max-height: 0 !important;
       margin-bottom: 0 !important;
       padding-top: 0 !important;
@@ -582,9 +588,13 @@
     }
 
     function solveTwoBoneArmIK(vrm, side, targetWorld, weight) {
-      // Natural elbow pole: outward (+X for character's left, -X for character's right), slightly down & slightly back
+      // Relative elbow pole in live chest/hips frame (works even when character turns sideways or backward!)
       const sideSign = side === 'left' ? 1 : -1;
-      const pole = new THREE.Vector3(sideSign * 0.82, -0.45, -0.22);
+      getLegFrame('chest');
+      const pole = new THREE.Vector3()
+        .addScaledVector(_legRight, sideSign * 0.82)
+        .addScaledVector(_legUp, -0.45)
+        .addScaledVector(_legFwd, -0.22);
       solveTwoBoneLimbIK(
         vrm,
         side === 'left' ? 'leftUpperArm' : 'rightUpperArm',
@@ -595,15 +605,20 @@
     }
 
     function solveTwoBoneLegIK(vrm, side, targetWorld, weight) {
-      // Dynamic coplanar knee pole: follows foot lateral offset so thigh & shin ALWAYS stay in one natural plane!
+      // Relative knee pole in live hips frame: ALWAYS bends forward in character's actual facing direction!
       const sideSign = side === 'left' ? 1 : -1;
+      getLegFrame('hips');
       const upBone = vrm.humanoid?.getNormalizedBoneNode(side === 'left' ? 'leftUpperLeg' : 'rightUpperLeg');
       let latOff = 0;
       if (upBone) {
         upBone.getWorldPosition(_chestPosTmp);
-        latOff = Math.max(-0.35, Math.min(0.35, (targetWorld.x - _chestPosTmp.x) * 1.8));
+        const relLat = _ikDir1.subVectors(targetWorld, _chestPosTmp).dot(_legRight);
+        latOff = Math.max(-0.18, Math.min(0.18, relLat * 0.55));
       }
-      const pole = new THREE.Vector3(latOff + sideSign * 0.04, 0.72, 0.70);
+      const pole = new THREE.Vector3()
+        .addScaledVector(_legRight, latOff + sideSign * 0.02)
+        .addScaledVector(_legUp, 0.52)
+        .addScaledVector(_legFwd, 0.85);
       solveTwoBoneLimbIK(
         vrm,
         side === 'left' ? 'leftUpperLeg' : 'rightUpperLeg',
@@ -611,6 +626,12 @@
         side === 'left' ? 'leftFoot' : 'rightFoot',
         targetWorld, pole, weight, LEG.reachFactor, LEG.minReachDeg
       );
+      // Natural gravity foot relaxation (gentle plantarflexion around live _legRight axis, works for both VRM 0.x & 1.0!)
+      const footBone = vrm.humanoid?.getNormalizedBoneNode(side === 'left' ? 'leftFoot' : 'rightFoot');
+      if (footBone && weight > 0.01) {
+        _autoAbductQ.setFromAxisAngle(_legRight, 0.36 * weight);
+        applyWorldDeltaRotationToBone(footBone, _autoAbductQ, 1.0);
+      }
     }
 
     // ---- 工业级轻量 XPBD 单层布料代理笼（Proxy Cage）+ 多层裙同步绑定 ----
@@ -1039,6 +1060,18 @@ vec3 evalCageWorldPos(vec3 worldP) {
       return true;
     }
 
+    function meshHasLowerSkirtBones(mesh) {
+      const bones = mesh?.skeleton?.bones;
+      if (!Array.isArray(bones) || bones.length === 0) return false;
+      for (const b of bones) {
+        const bn = (b?.name || '').toLowerCase();
+        if (!bn) continue;
+        if (/(shoulder|sleeve|arm|collar|neck|hair|ribbon|bow)/i.test(bn)) continue;
+        if (/(skirt|apron|dress|hakama|cloak)/i.test(bn)) return true;
+      }
+      return false;
+    }
+
     function attachSkirtDrapeToRoot(rootObj, isExternalOutfit = false) {
       if (!rootObj || !skirtDrape) return 0;
       let count = 0;
@@ -1047,8 +1080,10 @@ vec3 evalCageWorldPos(vec3 worldP) {
         const nm = (o.name || '') + ' ' + (o.parent?.name || '');
         const low = nm.toLowerCase();
         if (/shoe|sock|garter|hat|ribbon|hair|horn|ear|tail|body|face|eye|panty|panties|bra|collar|wrist|cuff/i.test(low)) return;
+        // 外挂 .glb 服装仅在骨架确实带有下摆/裙摆骨骼时才挂载 XPBD 代理裙笼；
+        // 无裙骨的短裙/睡衣（如 sleepdress）本身直接蒙皮在 UpperLeg 上，叠挂裙笼会导致双重形变与臀后怪异扯动！
         const isTarget = isExternalOutfit
-          ? true
+          ? meshHasLowerSkirtBones(o)
           : /(apron|skirt|dress|cylinder008|cloak)/i.test(low);
         if (!isTarget) return;
         const isInner = /cylinder008|liner|inner|under/i.test(low);
@@ -1071,9 +1106,10 @@ vec3 evalCageWorldPos(vec3 worldP) {
           topOff: { value: cage.skirtTopOff },
           len: { value: cage.skirtLen }
         };
-        skirtDrape = { cage, u, objs: [] };
+        skirtDrape = { cage, u, objs: [], activeForCurrentOutfit: false };
         skirtSwayX = skirtSwayZ = skirtSwayVelX = skirtSwayVelZ = 0;
-        attachSkirtDrapeToRoot(vrm.scene, false);
+        const n = attachSkirtDrapeToRoot(vrm.scene, false);
+        skirtDrape.activeForCurrentOutfit = n > 0;
         return { meshes: skirtDrape.objs.map(m => m.name), particles: cage.count, constraints: cage.constraints.length };
       } catch (e) { skirtDrape = null; return null; }
     }
@@ -1158,6 +1194,13 @@ vec3 evalCageWorldPos(vec3 worldP) {
     }
     function applyPassiveArmSkirtAvoidance(vrm, dt) {
       if (!vrm || !vrm.humanoid || !skirtDrape || !skirtDrape.cage || !skirtDrape.cage.initialized) return;
+      if (!skirtDrape.activeForCurrentOutfit) {
+        _autoArmAngle.left = 0;
+        _autoArmAngle.right = 0;
+        _autoHasSaved.left = false;
+        _autoHasSaved.right = false;
+        return;
+      }
       const clampedDt = Math.min(dt, 0.033);
       const smoothOut = 1 - Math.exp(-clampedDt * 16);
       const smoothIn = 1 - Math.exp(-clampedDt * 9);
@@ -1264,13 +1307,19 @@ vec3 evalCageWorldPos(vec3 worldP) {
     // ---- 角度驱动的高抬腿（Sol 审查批准）----
     // θ = 大腿抬升角（0=自然下垂，90=水平），φ = 膝弯角（0=伸直）
     const _legFwd = new THREE.Vector3(0, 0, 1), _legUp = new THREE.Vector3(0, 1, 0), _legRight = new THREE.Vector3(1, 0, 0);
-    function getLegFrame() {
-      const q = new THREE.Quaternion();
-      (typeof modelRoot !== 'undefined' ? modelRoot : camera).getWorldQuaternion(q);
-      _legFwd.set(0, 0, 1).applyQuaternion(q); _legFwd.y = 0;
-      if (_legFwd.lengthSq() < 1e-8) _legFwd.set(0, 0, 1); else _legFwd.normalize();
-      _legRight.set(1, 0, 0).applyQuaternion(q); _legRight.y = 0;
-      if (_legRight.lengthSq() < 1e-8) _legRight.set(1, 0, 0); else _legRight.normalize();
+    const _frameQ = new THREE.Quaternion();
+    let _vrmLocalFwdSign = 1;
+    function getLegFrame(boneName = 'hips') {
+      // 严格追踪当前实时骨骼朝向（hips/chest），自动适配 VRM 0.x（rotateVRM0 180°）与 VRM 1.0！
+      const h = currentVrm?.humanoid;
+      const refNode = h?.getNormalizedBoneNode(boneName) || h?.getNormalizedBoneNode('hips') || (typeof modelRoot !== 'undefined' ? modelRoot : camera);
+      refNode.updateMatrixWorld?.(true);
+      refNode.getWorldQuaternion(_frameQ);
+      _legFwd.set(0, 0, _vrmLocalFwdSign).applyQuaternion(_frameQ); _legFwd.y = 0;
+      if (_legFwd.lengthSq() < 1e-6) _legFwd.set(0, 0, 1); else _legFwd.normalize();
+      _legUp.set(0, 1, 0);
+      // right-hand rule: cross(up, fwd) = character's left (+X when facing +Z)
+      _legRight.crossVectors(_legUp, _legFwd).normalize();
       return true;
     }
     function captureLegPress(side) {
@@ -1711,30 +1760,41 @@ vec3 evalCageWorldPos(vec3 worldP) {
         if (projectScreenToHeadPlane(clientX, clientY, _touchHit)) {
           armIkTargetWorld.copy(_touchHit).add(armGrabOffset);
           const sc = modelRoot.scale.x;
-          // Anatomical arm limits relative to shoulder (prevents awkward twisting/over-reach!)
+          // Anatomical arm limits in live chest frame (works cleanly even during turned/dancing .vrma motions!)
+          getLegFrame('chest');
           const shBone = currentVrm.humanoid?.getNormalizedBoneNode(activeArmSide === 'left' ? 'leftUpperArm' : 'rightUpperArm');
           if (shBone) {
             shBone.getWorldPosition(_chestPosTmp);
             const sideSign = activeArmSide === 'left' ? 1 : -1;
-            let dx = armIkTargetWorld.x - _chestPosTmp.x;
-            let dy = armIkTargetWorld.y - _chestPosTmp.y;
+            const rel = _ikDir1.subVectors(armIkTargetWorld, _chestPosTmp);
+            let lat = rel.dot(_legRight);
+            let up = rel.dot(_legUp);
+            let fwd = rel.dot(_legFwd);
             // Outward max 34cm, inward toward center strictly capped at 6cm (never clips into chest/torso!)
-            if (sideSign > 0) dx = Math.max(-0.06 * sc, Math.min(0.34 * sc, dx));
-            else dx = Math.max(-0.34 * sc, Math.min(0.06 * sc, dx));
-            // Down max 42cm, up max 26cm above shoulder
-            dy = Math.max(-0.42 * sc, Math.min(0.26 * sc, dy));
-            armIkTargetWorld.x = _chestPosTmp.x + dx;
-            armIkTargetWorld.y = _chestPosTmp.y + dy;
+            if (sideSign > 0) lat = Math.max(-0.06 * sc, Math.min(0.34 * sc, lat));
+            else lat = Math.max(-0.34 * sc, Math.min(0.06 * sc, lat));
+            // Down max 42cm, up max 26cm above shoulder; forward/back clamped anatomically
+            up = Math.max(-0.42 * sc, Math.min(0.26 * sc, up));
+            fwd = Math.max(-0.14 * sc, Math.min(0.36 * sc, fwd));
+            armIkTargetWorld.copy(_chestPosTmp)
+              .addScaledVector(_legRight, lat)
+              .addScaledVector(_legUp, up)
+              .addScaledVector(_legFwd, fwd);
           }
-          // Push target smoothly FORWARD (+Z) when near torso so forearm/hand never clips through chest!
+          // Push target smoothly FORWARD along character's live front (_legFwd) when near torso!
           const chestNode = currentVrm.humanoid?.getNormalizedBoneNode('chest');
           if (chestNode) {
             chestNode.getWorldPosition(_chestPosTmp);
-            const horizToChest = Math.abs(armIkTargetWorld.x - _chestPosTmp.x);
+            const relC = _ikDir1.subVectors(armIkTargetWorld, _chestPosTmp);
+            const horizToChest = Math.abs(relC.dot(_legRight));
             const chestHalfW = 0.24 * sc;
             if (horizToChest < chestHalfW) {
               const fwdFactor = 1.0 - horizToChest / chestHalfW;
-              armIkTargetWorld.z = Math.max(armIkTargetWorld.z, _chestPosTmp.z + (0.16 + 0.08 * fwdFactor) * sc);
+              const curFwd = relC.dot(_legFwd);
+              const minFwd = (0.16 + 0.08 * fwdFactor) * sc;
+              if (curFwd < minFwd) {
+                armIkTargetWorld.addScaledVector(_legFwd, minFwd - curFwd);
+              }
             }
           }
           // 严格遵守「腿 > 裙子 > 手」：手部目标主动避让当前实时裙摆外表面（含被腿撑开后的实时裙面）！
@@ -1761,41 +1821,42 @@ vec3 evalCageWorldPos(vec3 worldP) {
             const thetaTop = LEG.thetaSoft * deg;
             let theta, phi;
             if (r <= LEG.rTop) {
-              // 第一段：只抬大腿，小腿保持竖直（随大腿一起转，并略后收 10°·s1）。
-              // φ = θ + 10°·s1 保证从原站姿进入时无跳变（Sol 修正）。
+              // 第一段：抬大腿的同时小腿保持自然微前垂（不再向膝后倒扣），观感更顺直自然
               const s1 = smooth(r / LEG.rTop);
               theta = press.theta + (thetaTop - press.theta) * s1;
-              phi = theta + 10 * deg * s1;
+              phi = theta * 0.90;
             } else {
-              // 第二段：大腿到顶后保持，小腿再往前抬（屈膝 125° → 15°）
+              // 第二段：大腿到顶后保持，小腿顺滑往前伸直
               const s2 = smooth((r - LEG.rTop) / (1 - LEG.rTop));
               theta = thetaTop;
-              const phiHold = thetaTop + 10 * deg;
+              const phiHold = thetaTop * 0.90;
               phi = phiHold + (LEG.phiEnd * deg - phiHold) * s2;
             }
             theta = Math.max(0, Math.min(LEG.thetaHard * deg, theta));
             phi = Math.max(0, Math.min(LEG.phiHard * deg, phi));
-            getLegFrame();
+            getLegFrame('hips');
             const sideSign = side === 'left' ? 1 : -1;
-            let dx = rawPos.x - press.restFoot.x;
+            const liveUpBone = currentVrm.humanoid?.getNormalizedBoneNode(side === 'left' ? 'leftUpperLeg' : 'rightUpperLeg');
+            const liveHip = liveUpBone ? liveUpBone.getWorldPosition(_chestPosTmp).clone() : press.hip;
+            let dx = _ikDir1.subVectors(rawPos, press.restFoot).dot(_legRight);
             const outCap = LEG.lateralOut * sc, inCap = LEG.lateralIn * sc;
             dx = sideSign > 0 ? Math.max(-inCap, Math.min(outCap, dx)) : Math.max(-outCap, Math.min(inCap, dx));
-            // 由 θ/φ 在矢状面解析出脚目标（不再用固定 z 系数硬凑）
+            // 由 θ/φ 在角色当前实时矢状面解析出脚目标（转身/侧身动作下依然严格向前抬腿，绝不反折！）
             const fwd = press.l1 * Math.sin(theta) + press.l2 * Math.sin(theta - phi);
             const drop = press.l1 * Math.cos(theta) + press.l2 * Math.cos(theta - phi);
-            const target = press.hip.clone()
+            const target = liveHip.clone()
               .addScaledVector(_legFwd, fwd)
               .addScaledVector(_legUp, -drop)
               .addScaledVector(_legRight, dx);
             // 与求解器同一可达目标：超出范围按方向夹紧
             const R = press.l1 + press.l2;
-            const vec = target.clone().sub(press.hip);
+            const vec = target.clone().sub(liveHip);
             const d = vec.length();
             const maxD = R * LEG.reachFactor;
             const minD = Math.sqrt(press.l1 * press.l1 + press.l2 * press.l2 + 2 * press.l1 * press.l2 * Math.cos(LEG.minReachDeg * deg));
             if (d > 1e-5) {
-              if (d > maxD) target.copy(press.hip).addScaledVector(vec.normalize(), maxD);
-              else if (d < minD) target.copy(press.hip).addScaledVector(vec.normalize(), minD);
+              if (d > maxD) target.copy(liveHip).addScaledVector(vec.normalize(), maxD);
+              else if (d < minD) target.copy(liveHip).addScaledVector(vec.normalize(), minD);
             }
             legIkTargetWorld[side].copy(target);
             legIkTargetWeight[side] = 1.0;
@@ -2269,6 +2330,14 @@ vec3 evalCageWorldPos(vec3 worldP) {
           animStatus = '动捕加载失败: ' + (animErr?.message || animErr);
         }
 
+        // Auto-detect VRM 0.x (rotateVRM0 -> local -Z is front) vs VRM 1.0 (local +Z is front)
+        _vrmLocalFwdSign = 1;
+        const _initHips = vrm.humanoid?.getNormalizedBoneNode('hips');
+        if (_initHips) {
+          vrm.scene.updateMatrixWorld(true);
+          _initHips.getWorldQuaternion(_frameQ);
+          _vrmLocalFwdSign = new THREE.Vector3(0, 0, 1).applyQuaternion(_frameQ).z >= 0 ? 1 : -1;
+        }
         applyVrmTransform();
         initVrmOutfitSystem(vrm);
         setupTactilePhysics(vrm);
@@ -2413,16 +2482,17 @@ vec3 evalCageWorldPos(vec3 worldP) {
           }
         }
 
-        // Smoothly pin planted feet to original ground plane (pause while dragging a leg & lerp back on release so zero snap/teleport!)
-        if (baseFootRef && legIkWeight.left <= 0.002 && legIkWeight.right <= 0.002) {
+        // Smoothly pin standing foot to ground plane (Y always follows lowest/standing foot; X/Z only compensate during one-shot VRMA so releasing a lifted leg NEVER slides the whole model horizontally!)
+        if (baseFootRef) {
           const curFoot = getLocalFootAnchor(currentVrm);
           if (curFoot) {
             const gAlpha = 1 - Math.exp(-dt * 10);
-            const tx = baseVrmPos.x + (baseFootRef.x - curFoot.x);
             const ty = baseVrmPos.y + (baseFootRef.y - curFoot.y);
-            const tz = baseVrmPos.z + (baseFootRef.z - curFoot.z);
-            currentVrm.scene.position.x += (tx - currentVrm.scene.position.x) * gAlpha;
             currentVrm.scene.position.y += (ty - currentVrm.scene.position.y) * gAlpha;
+            const inOneShot = Boolean(currentOneShotAction) && legIkWeight.left <= 0.002 && legIkWeight.right <= 0.002;
+            const tx = inOneShot ? (baseVrmPos.x + (baseFootRef.x - curFoot.x)) : baseVrmPos.x;
+            const tz = inOneShot ? (baseVrmPos.z + (baseFootRef.z - curFoot.z)) : baseVrmPos.z;
+            currentVrm.scene.position.x += (tx - currentVrm.scene.position.x) * gAlpha;
             currentVrm.scene.position.z += (tz - currentVrm.scene.position.z) * gAlpha;
           }
         }
@@ -2677,14 +2747,9 @@ vec3 evalCageWorldPos(vec3 worldP) {
 
     const syncBubbleContainerVisibility = () => {
       const hasLive = activeBubbles.some(b => !b.leaving);
-      if (!hasLive && !isTyping && typingQueue.length === 0 && !window.__petState.editing) {
+      if (!hasLive && bub.children.length === 0 && !isTyping && typingQueue.length === 0 && !window.__petState.editing) {
         bubbleBusyWithReply = false;
-        bub.style.opacity = '0';
-        setTimeout(() => {
-          if (activeBubbles.length === 0 && !isTyping && typingQueue.length === 0 && !window.__petState.editing) {
-            bub.style.display = 'none';
-          }
-        }, 300);
+        bub.style.display = 'none';
       }
     };
 
@@ -3666,6 +3731,7 @@ vec3 evalCageWorldPos(vec3 worldP) {
       }
       mountedOutfitGroup = null;
       mountedOutfitUrl = '';
+      if (skirtDrape) skirtDrape.activeForCurrentOutfit = skirtDrape.objs.length > 0;
     }
 
     function findMatchingVrmBone(outfitBone) {
@@ -3993,7 +4059,10 @@ vec3 evalCageWorldPos(vec3 worldP) {
         currentVrm.scene.add(group);
         mountedOutfitGroup = group;
         mountedOutfitUrl = cleanUrl;
-        try { attachSkirtDrapeToRoot(group, true); } catch (e) {}
+        try {
+          const patched = attachSkirtDrapeToRoot(group, true);
+          if (skirtDrape) skirtDrape.activeForCurrentOutfit = patched > 0;
+        } catch (e) {}
 
         // Auto-hide default Milltina clothing meshes when mounting an external outfit
         for (const [partName, list] of vrmPartMeshes.entries()) {

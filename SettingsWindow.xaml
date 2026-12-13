@@ -1,7 +1,8 @@
 <Window x:Class="DeskAvatar.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="桌宠设置中心"
+        Title="DeskAvatar 设置中心"
+        Icon="pack://application:,,,/assets/app_icon.ico"
         Width="780" Height="580"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -375,7 +376,11 @@
     </Window.Resources>
 
     <!-- Outer Rounded Shell with Soft Shadow -->
-    <Border Margin="10" Background="{DynamicResource WinBg}" BorderBrush="{DynamicResource BorderCol}" BorderThickness="1" CornerRadius="14">
+    <Border x:Name="RootShell" Margin="10" Background="{DynamicResource WinBg}" BorderBrush="{DynamicResource BorderCol}" BorderThickness="1" CornerRadius="14"
+            RenderTransformOrigin="0.5,0.5" Opacity="0">
+        <Border.RenderTransform>
+            <ScaleTransform x:Name="RootScale" ScaleX="0.95" ScaleY="0.95"/>
+        </Border.RenderTransform>
         <Border.Effect>
             <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="4" Opacity="0.28"/>
         </Border.Effect>
@@ -393,11 +398,9 @@
                     MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <DockPanel Margin="18,0,10,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="26" Height="26" CornerRadius="8" Background="{DynamicResource AccentSoft}" Margin="0,0,10,0">
-                            <TextBlock Text="✦" Foreground="{DynamicResource Accent}" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <TextBlock Text="桌宠设置中心" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
-                        <TextBlock Text="Live2D · 3D VRM" FontSize="11" Foreground="{DynamicResource TextMuted}"
+                        <Image Source="pack://application:,,,/assets/app_icon.png" Width="26" Height="26" Margin="0,0,10,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <TextBlock Text="DeskAvatar 设置中心" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                        <TextBlock Text="3D VRM · Live2D" FontSize="11" Foreground="{DynamicResource TextMuted}"
                                    VerticalAlignment="Center" Margin="10,1,0,0"/>
                     </StackPanel>
 
@@ -443,24 +446,37 @@
 
                 <!-- Left Navigation Sidebar -->
                 <Border Grid.Column="0" Background="{DynamicResource ChromeBg}" BorderBrush="{DynamicResource DividerCol}" BorderThickness="0,0,1,0" Padding="12,16">
-                    <StackPanel>
-                        <TextBlock Text="设置分类" Foreground="{DynamicResource TextMuted}" FontSize="10.5" FontWeight="SemiBold" Margin="10,0,0,10"/>
-                        <RadioButton x:Name="NavDisplay" Content="🖥️   显示与交互" IsChecked="True"
-                                     Style="{StaticResource NavItemStyle}" Checked="NavTab_Checked"/>
-                        <RadioButton x:Name="NavCharacter" Content="🎭   角色与模型"
-                                     Style="{StaticResource NavItemStyle}" Checked="NavTab_Checked"/>
-                        <RadioButton x:Name="NavTts" Content="🔊   语音与 TTS"
-                                     Style="{StaticResource NavItemStyle}" Checked="NavTab_Checked"/>
-                        <RadioButton x:Name="NavApi" Content="🤖   模型 API"
-                                     Style="{StaticResource NavItemStyle}" Checked="NavTab_Checked"/>
-                        <RadioButton x:Name="NavPlugins" Content="🧩   插件管理"
-                                     Style="{StaticResource NavItemStyle}" Checked="NavTab_Checked"/>
-                    </StackPanel>
+                    <Grid x:Name="NavGrid">
+                        <StackPanel x:Name="NavStack">
+                            <TextBlock Text="设置分类" Foreground="{DynamicResource TextMuted}" FontSize="10.5" FontWeight="SemiBold" Margin="10,0,0,10"/>
+                            <RadioButton x:Name="NavDisplay" Content="🖥️   显示与交互" IsChecked="True"
+                                         Style="{StaticResource NavItemStyle}" Checked="NavTab_Checked"/>
+                            <RadioButton x:Name="NavCharacter" Content="🎭   角色与模型"
+                                         Style="{StaticResource NavItemStyle}" Checked="NavTab_Checked"/>
+                            <RadioButton x:Name="NavTts" Content="🔊   语音与 TTS"
+                                         Style="{StaticResource NavItemStyle}" Checked="NavTab_Checked"/>
+                            <RadioButton x:Name="NavApi" Content="🤖   模型 API"
+                                         Style="{StaticResource NavItemStyle}" Checked="NavTab_Checked"/>
+                            <RadioButton x:Name="NavPlugins" Content="🧩   插件管理"
+                                         Style="{StaticResource NavItemStyle}" Checked="NavTab_Checked"/>
+                        </StackPanel>
+                        <!-- Smoothly sliding active tab indicator pill -->
+                        <Border x:Name="NavActiveIndicator" Width="3.5" Height="20" CornerRadius="2"
+                                Background="{DynamicResource Accent}" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                Margin="2,0,0,0" IsHitTestVisible="False" Opacity="0">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="NavIndicatorY" Y="0"/>
+                            </Border.RenderTransform>
+                        </Border>
+                    </Grid>
                 </Border>
 
                 <!-- Right Content ScrollViewer -->
-                <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="22,18,22,14">
-                    <Grid>
+                <ScrollViewer x:Name="ContentScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="22,18,22,14">
+                    <Grid x:Name="ContentHost">
+                        <Grid.RenderTransform>
+                            <TranslateTransform x:Name="ContentSlideY" Y="0"/>
+                        </Grid.RenderTransform>
                         <!-- PAGE 1: Display & Interaction -->
                         <StackPanel x:Name="PageDisplay" Visibility="Visible">
                             <TextBlock Text="显示与交互" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
@@ -1049,6 +1065,22 @@
                                 </StackPanel>
                             </DockPanel>
 
+                            <!-- Startup Auto-Run Command Sequence -->
+                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <Button Content="▶ 按序测试全部" Click="RunStartupSequence_Click"
+                                                DockPanel.Dock="Right" Style="{StaticResource SuccessBtn}"
+                                                Padding="10,4" FontSize="11.5" VerticalAlignment="Center"/>
+                                        <StackPanel>
+                                            <TextBlock Text="🚀 启动时自动调用队列" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                            <TextBlock Text="按序号依次执行已勾选的插件命令（支持上移/下移调整顺序，每条命令可单独开关）" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <StackPanel x:Name="StartupSequencePanel"/>
+                                </StackPanel>
+                            </Border>
+
                             <StackPanel x:Name="PluginsListPanel"/>
                         </StackPanel>
                     </Grid>
@@ -1059,11 +1091,15 @@
             <Border Grid.Row="2" Background="{DynamicResource ChromeBg}" CornerRadius="0,0,14,14"
                     BorderBrush="{DynamicResource DividerCol}" BorderThickness="0,1,0,0" Padding="20,0">
                 <DockPanel>
-                    <TextBlock x:Name="SaveStatusText" Text="所有配置均独立保存至本地 pet_config.json，即时生效"
+                    <TextBlock x:Name="SaveStatusText" Text="所有设置均为最新"
                                Foreground="{DynamicResource TextSecondary}" FontSize="12" VerticalAlignment="Center"/>
-                    <Button x:Name="ApplyBackendBtn" Content="💾 保存设置" Click="ApplyBackend_Click"
-                            DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center"
-                            Style="{StaticResource PrimaryBtn}"/>
+                    <StackPanel x:Name="DirtyActionsPanel" DockPanel.Dock="Right" Orientation="Horizontal"
+                                HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed" Opacity="0">
+                        <Button x:Name="CancelChangesBtn" Content="↩ 取消更改" Click="CancelChanges_Click"
+                                Style="{StaticResource SecondaryBtn}" Margin="0,0,8,0"/>
+                        <Button x:Name="ApplyBackendBtn" Content="💾 保存更改" Click="ApplyBackend_Click"
+                                Style="{StaticResource PrimaryBtn}"/>
+                    </StackPanel>
                 </DockPanel>
             </Border>
         </Grid>

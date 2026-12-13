@@ -100,3 +100,40 @@
 * **语音缓存严格隔离**：固定语音缓存键包含 `引擎 | 音色 | 音调/SpeakerID | 语速`，切换设置保存后自动后台预热新音色缓存。
 
 ---
+
+## 阶段七：XPBD 裙摆物理、Cubism 5 兼容、队列式气泡与开源整理（2026-12-13 ~ 12-14）
+
+### 1. Live2D Cubism 5 兼容升级（`vrm/l2d_stage.html`）
+* 升级至 `pixi.js@7.4.2` + `pixi-live2d-display-lipsyncpatch/dist/cubism4.min.js` + `Live2DModel.registerTicker`，修复 Cubism 5 (`MOC3 v5`) 模型在 `MultiplyColor` / `ScreenColor` 与蒙版渲染下的面部/鼻部异常。
+
+### 2. XPBD 代理布料裙摆 & 严格「腿 > 裙子 > 手」碰撞体系（`vrm/vrm_stage.html`）
+* **24×11 CPU XPBD 代理布料笼 + `DataTexture` GPU 多层裙摆绑定**：替代旧版纹理拉伸着色器，内外层裙摆/围裙同步形变不穿层；加入非弹性碰撞阻尼、空间拉普拉斯平滑与**非对称时间低通滤波**（快抬腿紧跟 `tAlphaUp`、回落丝滑防抽搐 `tAlphaDown`）。
+* **严格优先级与肩部外展避让**：将裙摆/围裙 SpringBone 与手部碰撞球彻底解耦（防止拖胸掀飞裙子），待机/移动时改为绕肩关节平滑外展避让裙摆，保留手肘原始自然姿态。
+* **根治每 ~10 秒手臂弹成类 A-Pose 的 Bug**：通过 Playwright 截帧 + 骨骼遥测定位根因——Three.js `PropertyMixer` 在 `idle_loop.vrma`（10.38s）循环接缝处跳过写入静止骨骼，导致原地叠加的外展四元数连续累加。新增 `restorePassiveArmSkirtAvoidance` 在 `mixer.update(dt)` 前还原原始四元数，跨接缝跳变实测归零；并过滤 `motions/idle/` 中 `duration < 0.35s` 的静态姿势文件。
+* **零 T-Pose 渐显入场**：模型先完成姿势/光影/SpringBone 预热后再淡入舞台，后台异步加载扩展 `.vrma` 不阻塞首帧。
+
+### 3. 聊天队列式气泡与双语旁路 TTS（VRM & Live2D 双端同步）
+* **气泡信息流**：将单气泡升级为垂直堆叠队列（启动加载进度并入信息流），采用原生 `@keyframes bubblePopIn`（0.52s）与高度折叠退场（0.46s），每条独立计时到期后整体平滑上移；内置 `MAX_BUBBLES = 4` 与视口底边防出屏自动回收。
+* **多部位叠加 + 同部位去重**：支持不同身体部位连续触摸叠加弹出，同时按部位标识去重（同部位已在队列中时仅刷新留存时间，不重复弹窗/播报），并修复静音模式下 `text` 协议分支漏判 `is_poke` 导致的双份气泡。
+* **双语旁路语音翻译**：支持“中文气泡 + 外语语音”，通过独立读取本地已配置 LLM Profile 在 TTS 合成前完成旁路翻译，不污染大脑上下文。
+
+### 4. 更名 DeskAvatar、开源规范与 MaiBot 桥接归档
+* 全量重命名为 **DeskAvatar**（`DeskAvatar.csproj`、命名空间、XAML、协议 `device` 字段与文档），新增 MIT `LICENSE` 与第三方组件授权声明、中英文 `README.md` / `README.en.md`；将 MaiBot 端桥接插件脱敏整理归档至 `integrations/maibot/local.kokoro.desktop_pet_ws_bridge/`，并推送至 GitHub。
+
+---
+
+## 阶段八：外挂短裙适配、全相对坐标系 IK、插件启动队列与界面动效打磨（2026-12-14）
+
+### 1. 3D 物理与外挂服装精细化（`vrm/vrm_stage.html`）
+* **外挂服装按骨架自动判定裙笼**：新增 `meshHasLowerSkirtBones()`，仅在 `.glb` 服装真实包含下身裙摆骨时挂载 XPBD 代理裙笼；无裙骨的短裙/睡衣（直接蒙皮于 `UpperLeg`）跳过代理笼并同步暂停肩部外展避让，消除臀后二次形变与扯角。
+* **全实时骨骼相对坐标系**：`getLegFrame()` 改为读取当前帧 `hips` / `chest` 骨骼世界旋转，加载时自动探测 `_vrmLocalFwdSign`（100% 兼容 VRM 0.x `rotateVRM0` 与 VRM 1.0）；手臂/腿部拖动限位、膝盖/手肘极点与抬脚垂脚背（跖屈）全部基于角色实时朝向求解，转身/背对动作下拖动绝不反折。
+* **小腿角度与松手防滑移**：收敛膝盖侧向极点并优化第一段屈膝角（`θ * 0.90`），待机态 `X/Z` 锚定 `baseVrmPos`、`Y` 持续跟随支撑脚，消除抬腿松手后的整人左右位移。
+
+### 2. 插件管理按注册命令粒度启动队列（`PluginManager.cs` / `MainWindow.xaml.cs` / `SettingsWindow`）
+* 新增 `StartupPluginCommands` 有序序列与串行调度器：支持在插件管理页为每条注册命令单独勾选「启动调用」、在顶部队列卡片中 `↑/↓/✕` 调整先后顺序，以及一键「按序测试全部」。
+
+### 3. 品牌视觉统一与全面过渡动效（`SettingsWindow` / `vrm_stage.html` / `l2d_stage.html`）
+* **高对比度极简图标 & 全量名称收口**：制作高饱和双色扁平猫耳气泡图标（`assets/app_icon.ico` / `app_icon.png`），统一接入 exe、托盘、设置页顶栏及全部子窗口，收口所有残留旧标题为 **DeskAvatar**。
+* **全链路过渡动画 & 脏状态保存/取消栏**：修复气泡退场过渡（`@keyframes bubblePopOut` + 高度折叠）；为设置中心补齐打开/关闭缩放淡入淡出、左侧栏滑动指示条 + 页面切入、无崩溃 `ColorAnimation` 主题色渐变，以及自动检测未保存更改的底栏 **「↩ 取消更改 / 💾 保存更改」**。
+
+---

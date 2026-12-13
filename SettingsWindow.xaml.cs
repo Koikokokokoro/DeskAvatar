@@ -1,5 +1,8 @@
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media.Animation;
 using WinForms = System.Windows.Forms;
 
 namespace DeskAvatar;
@@ -9,6 +12,11 @@ public partial class SettingsWindow : Window
     private readonly MainWindow _owner;
     private readonly System.Windows.Media.MediaPlayer _previewPlayer = new();
     private bool _initializing = true;
+    private bool _allowImmediateClose = false;
+    private bool _closingAnimStarted = false;
+    private string _cleanConfigJson = "";
+    private string _cleanFormSig = "";
+    private bool _isDirty = false;
 
     private static readonly string[] DefaultEdgeVoices =
     {
@@ -50,6 +58,155 @@ public partial class SettingsWindow : Window
         };
         SyncFromOwner();
         _initializing = false;
+        CaptureCleanBaseline();
+
+        Loaded += (_, _) =>
+        {
+            PlayOpenAnimation();
+            MoveNavIndicatorToActive(animate: false);
+        };
+        Closing += OnSettingsWindowClosing;
+
+        // Global dirty-state watcher on editable controls inside RootShell
+        RootShell.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler(OnAnyInputChanged));
+        RootShell.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler(OnAnyInputChanged));
+        RootShell.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(OnAnyInputChanged));
+        RootShell.AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler(OnAnyInputChanged));
+        RootShell.AddHandler(RangeBase.ValueChangedEvent, new RoutedPropertyChangedEventHandler<double>(OnAnyInputChanged));
+    }
+
+    private void PlayOpenAnimation()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var dur = TimeSpan.FromMilliseconds(260);
+        RootShell.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, dur) { EasingFunction = ease });
+        RootScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(0.95, 1.0, dur) { EasingFunction = ease });
+        RootScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(0.95, 1.0, dur) { EasingFunction = ease });
+    }
+
+    private void OnSettingsWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_allowImmediateClose) return;
+        e.Cancel = true;
+        if (_closingAnimStarted) return;
+        _closingAnimStarted = true;
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+        var dur = TimeSpan.FromMilliseconds(190);
+        var fade = new DoubleAnimation(RootShell.Opacity, 0, dur) { EasingFunction = ease };
+        fade.Completed += (_, _) =>
+        {
+            _allowImmediateClose = true;
+            Close();
+        };
+        RootShell.BeginAnimation(OpacityProperty, fade);
+        RootScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 0.95, dur) { EasingFunction = ease });
+        RootScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 0.95, dur) { EasingFunction = ease });
+    }
+
+    private string ComputeFormSignature()
+    {
+        try
+        {
+            var cfgJson = JsonSerializer.Serialize(_owner.Config);
+            var form = new
+            {
+                ttsEng = (TtsEngineCombo?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "",
+                edgeVoice = EdgeVoiceCombo?.Text?.Trim() ?? "",
+                edgePitch = (int)Math.Round(EdgePitchSlider?.Value ?? 0),
+                sherpaDir = SherpaModelDirBox?.Text?.Trim() ?? "",
+                sherpaSid = SherpaSidBox?.Text?.Trim() ?? "",
+                sherpaSpd = SherpaSpeedBox?.Text?.Trim() ?? "",
+                ttsUrl = TtsUrlBox?.Text?.Trim() ?? "",
+                ttsKey = TtsKeyBox?.Text?.Trim() ?? "",
+                ttsModel = TtsModelBox?.Text?.Trim() ?? "",
+                ttsVoice = TtsVoiceBox?.Text?.Trim() ?? "",
+                ttsTrans = TtsTranslateCheck?.IsChecked == true,
+                ttsTransLang = (TtsTranslateLangCombo?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "",
+                ttsTransApi = TtsTranslateApiCombo?.SelectedIndex ?? 0,
+                llmName = ProfileNameBox?.Text?.Trim() ?? "",
+                llmUrl = BaseUrlBox?.Text?.Trim() ?? "",
+                llmKey = ApiKeyBox?.Text?.Trim() ?? "",
+                llmModel = ModelCombo?.Text?.Trim() ?? "",
+                idleMin = IdleMinBox?.Text?.Trim() ?? "",
+                idleMax = IdleMaxBox?.Text?.Trim() ?? ""
+            };
+            return cfgJson + "|" + JsonSerializer.Serialize(form);
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    private void CaptureCleanBaseline()
+    {
+        try { _cleanConfigJson = JsonSerializer.Serialize(_owner.Config); } catch { _cleanConfigJson = ""; }
+        _cleanFormSig = ComputeFormSignature();
+        SetDirtyVisual(false);
+    }
+
+    private void OnAnyInputChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        if (e.OriginalSource is System.Windows.Controls.RadioButton rb &&
+            (rb == NavDisplay || rb == NavCharacter || rb == NavTts || rb == NavApi || rb == NavPlugins))
+            return;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+        {
+            if (_initializing) return;
+            bool dirty = !string.Equals(ComputeFormSignature(), _cleanFormSig, StringComparison.Ordinal);
+            SetDirtyVisual(dirty);
+        }));
+    }
+
+    private void SetDirtyVisual(bool dirty)
+    {
+        if (DirtyActionsPanel == null) return;
+        if (_isDirty == dirty && (dirty ? DirtyActionsPanel.Visibility == Visibility.Visible : DirtyActionsPanel.Visibility == Visibility.Collapsed))
+            return;
+        _isDirty = dirty;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        if (dirty)
+        {
+            DirtyActionsPanel.Visibility = Visibility.Visible;
+            DirtyActionsPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(DirtyActionsPanel.Opacity, 1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            if (SaveStatusText != null)
+                SaveStatusText.Text = "● 检测到未保存的更改";
+        }
+        else
+        {
+            var fadeOut = new DoubleAnimation(DirtyActionsPanel.Opacity, 0.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease };
+            fadeOut.Completed += (_, _) =>
+            {
+                if (!_isDirty) DirtyActionsPanel.Visibility = Visibility.Collapsed;
+            };
+            DirtyActionsPanel.BeginAnimation(OpacityProperty, fadeOut);
+        }
+    }
+
+    private async void CancelChanges_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_cleanConfigJson)) return;
+        try
+        {
+            var restored = JsonSerializer.Deserialize<PetConfig>(_cleanConfigJson);
+            if (restored != null)
+            {
+                _owner.RestoreConfigFromSnapshot(restored);
+                _initializing = true;
+                SyncFromOwner();
+                _initializing = false;
+                await _owner.ApplyVrmLightingAsync();
+                await _owner.ApplyIdleBreakIntervalAsync();
+                CaptureCleanBaseline();
+                SaveStatusText.Text = "↩ 已取消更改并恢复到上次保存状态";
+            }
+        }
+        catch (Exception ex)
+        {
+            SaveStatusText.Text = $"⚠️ 取消更改失败：{ex.Message}";
+        }
     }
 
     private void OnOwnerPluginsReloaded()
@@ -769,7 +926,8 @@ public partial class SettingsWindow : Window
         RefreshTtsTranslateApiCombo(cfg.TtsTranslateProfileIndex);
         _owner.SaveConfigPublic();
         VtuberConfigHelper.PrewarmPresetVoicesInBackground(cfg);
-        SaveStatusText.Text = "✅ 设置已保存并即时生效！";
+        CaptureCleanBaseline();
+        SaveStatusText.Text = "✅ 更改已保存并即时生效！";
     }
 
     private void MonitorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -892,6 +1050,45 @@ public partial class SettingsWindow : Window
         PageTts.Visibility = NavTts.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PageApi.Visibility = NavApi.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PagePlugins.Visibility = NavPlugins.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+
+        MoveNavIndicatorToActive(animate: !_initializing);
+        if (!_initializing && ContentHost != null && ContentSlideY != null)
+        {
+            ContentScroll?.ScrollToTop();
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var dur = TimeSpan.FromMilliseconds(240);
+            ContentHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, dur) { EasingFunction = ease });
+            ContentSlideY.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(12.0, 0.0, dur) { EasingFunction = ease });
+        }
+    }
+
+    private void MoveNavIndicatorToActive(bool animate)
+    {
+        if (NavActiveIndicator == null || NavIndicatorY == null || NavGrid == null) return;
+        System.Windows.Controls.RadioButton? active =
+            NavDisplay?.IsChecked == true ? NavDisplay :
+            NavCharacter?.IsChecked == true ? NavCharacter :
+            NavTts?.IsChecked == true ? NavTts :
+            NavApi?.IsChecked == true ? NavApi :
+            NavPlugins?.IsChecked == true ? NavPlugins : null;
+        if (active == null || active.ActualHeight <= 0)
+        {
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() => MoveNavIndicatorToActive(false)));
+            return;
+        }
+        var pt = active.TranslatePoint(new System.Windows.Point(0, (active.ActualHeight - NavActiveIndicator.Height) * 0.5), NavGrid);
+        NavActiveIndicator.Opacity = 1;
+        if (animate)
+        {
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            NavIndicatorY.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty,
+                new DoubleAnimation(pt.Y, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease });
+        }
+        else
+        {
+            NavIndicatorY.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, null);
+            NavIndicatorY.Y = pt.Y;
+        }
     }
 
     private void RefreshPluginsList()
@@ -899,6 +1096,9 @@ public partial class SettingsWindow : Window
         if (PluginsListPanel == null) return;
         PluginsListPanel.Children.Clear();
         _owner.Plugins.Discover(_owner.Config.DisabledPlugins);
+
+        var startupList = _owner.GetEffectiveStartupCommands();
+        RefreshStartupSequencePanel(startupList);
 
         if (_owner.Plugins.Plugins.Count == 0)
         {
@@ -927,11 +1127,13 @@ public partial class SettingsWindow : Window
             toggle.Checked += (_, _) =>
             {
                 _owner.SetPluginEnabled(pluginId, true);
-                SaveStatusText.Text = $"✅ 已启用插件：{p.Name}（下次启动自动运行）";
+                RefreshPluginsList();
+                SaveStatusText.Text = $"✅ 已启用插件：{p.Name}";
             };
             toggle.Unchecked += (_, _) =>
             {
                 _owner.SetPluginEnabled(pluginId, false);
+                RefreshPluginsList();
                 SaveStatusText.Text = $"🔇 已禁用插件：{p.Name}";
             };
             DockPanel.SetDock(toggle, Dock.Right);
@@ -980,9 +1182,264 @@ public partial class SettingsWindow : Window
 
             stack.Children.Add(top);
             stack.Children.Add(desc);
+
+            // Per-command startup toggle + single-command run list
+            var cmdEntries = new List<(string CmdName, string Label, string Desc)>();
+            if (p.Commands.Count > 0)
+            {
+                foreach (var c in p.Commands)
+                {
+                    var aliasStr = c.Aliases.Count > 0 ? $" ({string.Join(" / ", c.Aliases)})" : "";
+                    cmdEntries.Add((c.Name, c.Name + aliasStr, c.Description));
+                }
+            }
+            else
+            {
+                cmdEntries.Add(("", "默认入口（无斜杠命令）", ""));
+            }
+
+            var cmdContainer = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+            foreach (var entry in cmdEntries)
+            {
+                var cmdName = entry.CmdName;
+                int orderIdx = startupList.FindIndex(x =>
+                    string.Equals(x.PluginId, pluginId, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals((x.Command ?? "").Trim(), cmdName, StringComparison.OrdinalIgnoreCase));
+                bool isInStartup = orderIdx >= 0;
+
+                var rowBorder = new Border
+                {
+                    Background = (System.Windows.Media.Brush)FindResource("InputBg"),
+                    BorderBrush = (System.Windows.Media.Brush)FindResource("DividerCol"),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(7),
+                    Padding = new Thickness(9, 5, 9, 5),
+                    Margin = new Thickness(0, 4, 0, 0)
+                };
+
+                var row = new DockPanel();
+                var cmdRunBtn = new System.Windows.Controls.Button
+                {
+                    Content = "▶",
+                    ToolTip = $"立即执行 {(string.IsNullOrEmpty(cmdName) ? p.Name : cmdName)}",
+                    Style = (Style)FindResource("SecondaryBtn"),
+                    Padding = new Thickness(8, 2, 8, 2),
+                    FontSize = 11,
+                    Margin = new Thickness(8, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                cmdRunBtn.Click += (_, _) =>
+                {
+                    bool ok = _owner.RunPluginNow(pluginId, cmdName);
+                    SaveStatusText.Text = ok
+                        ? $"⚡ 已执行：{(string.IsNullOrEmpty(cmdName) ? p.Name : cmdName)}"
+                        : $"⚠️ 执行失败：{(string.IsNullOrEmpty(cmdName) ? p.Name : cmdName)}";
+                };
+                DockPanel.SetDock(cmdRunBtn, Dock.Right);
+
+                var startupChk = new System.Windows.Controls.CheckBox
+                {
+                    Content = isInStartup ? $"启动调用 (#{orderIdx + 1})" : "启动调用",
+                    IsChecked = isInStartup,
+                    IsEnabled = p.Enabled,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    FontSize = 11.5,
+                    Foreground = (System.Windows.Media.Brush)FindResource(isInStartup ? "TextPrimary" : "TextSecondary"),
+                    Margin = new Thickness(10, 0, 0, 0)
+                };
+                startupChk.Checked += (_, _) =>
+                {
+                    _owner.SetStartupCommandEnabled(pluginId, cmdName, true);
+                    RefreshPluginsList();
+                    SaveStatusText.Text = $"🚀 已加入启动序列：{(string.IsNullOrEmpty(cmdName) ? p.Name : cmdName)}";
+                };
+                startupChk.Unchecked += (_, _) =>
+                {
+                    _owner.SetStartupCommandEnabled(pluginId, cmdName, false);
+                    RefreshPluginsList();
+                    SaveStatusText.Text = $"🛑 已移出启动序列：{(string.IsNullOrEmpty(cmdName) ? p.Name : cmdName)}";
+                };
+                DockPanel.SetDock(startupChk, Dock.Right);
+
+                var infoStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                infoStack.Children.Add(new TextBlock
+                {
+                    Text = entry.Label,
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = (System.Windows.Media.Brush)FindResource("TextPrimary")
+                });
+                if (!string.IsNullOrWhiteSpace(entry.Desc))
+                {
+                    infoStack.Children.Add(new TextBlock
+                    {
+                        Text = entry.Desc,
+                        FontSize = 10.5,
+                        TextWrapping = TextWrapping.Wrap,
+                        Foreground = (System.Windows.Media.Brush)FindResource("TextMuted")
+                    });
+                }
+
+                row.Children.Add(cmdRunBtn);
+                row.Children.Add(startupChk);
+                row.Children.Add(infoStack);
+                rowBorder.Child = row;
+                cmdContainer.Children.Add(rowBorder);
+            }
+
+            stack.Children.Add(cmdContainer);
             card.Child = stack;
             PluginsListPanel.Children.Add(card);
         }
+    }
+
+    private void RefreshStartupSequencePanel(List<StartupPluginCommandItem> startupList)
+    {
+        if (StartupSequencePanel == null) return;
+        StartupSequencePanel.Children.Clear();
+
+        if (startupList.Count == 0)
+        {
+            StartupSequencePanel.Children.Add(new TextBlock
+            {
+                Text = "当前未配置启动自动调用命令（请在下方插件的命令列表中勾选「启动调用」）",
+                FontSize = 11.5,
+                Foreground = (System.Windows.Media.Brush)FindResource("TextMuted"),
+                Margin = new Thickness(2, 2, 2, 0),
+                TextWrapping = TextWrapping.Wrap
+            });
+            return;
+        }
+
+        for (int i = 0; i < startupList.Count; i++)
+        {
+            int idx = i;
+            var item = startupList[i];
+            var plugin = _owner.Plugins.Plugins.FirstOrDefault(x =>
+                string.Equals(x.Id, item.PluginId, StringComparison.OrdinalIgnoreCase));
+            var pluginName = plugin?.Name ?? item.PluginId;
+            bool isDisabled = plugin == null || !plugin.Enabled;
+            var cmdDisplay = string.IsNullOrWhiteSpace(item.Command) ? "默认入口" : item.Command;
+
+            var rowBorder = new Border
+            {
+                Background = (System.Windows.Media.Brush)FindResource("InputBg"),
+                BorderBrush = (System.Windows.Media.Brush)FindResource("DividerCol"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(9, 5, 9, 5),
+                Margin = new Thickness(0, 4, 0, 0),
+                Opacity = isDisabled ? 0.55 : 1.0
+            };
+
+            var row = new DockPanel();
+
+            var delBtn = new System.Windows.Controls.Button
+            {
+                Content = "✕",
+                ToolTip = "从启动队列移除",
+                Style = (Style)FindResource("SecondaryBtn"),
+                Padding = new Thickness(7, 2, 7, 2),
+                FontSize = 11,
+                Margin = new Thickness(4, 0, 0, 0)
+            };
+            delBtn.Click += (_, _) =>
+            {
+                _owner.RemoveStartupCommandAt(idx);
+                RefreshPluginsList();
+                SaveStatusText.Text = $"🗑 已从启动队列移除：{cmdDisplay}";
+            };
+            DockPanel.SetDock(delBtn, Dock.Right);
+
+            var downBtn = new System.Windows.Controls.Button
+            {
+                Content = "↓",
+                ToolTip = "下移一位",
+                Style = (Style)FindResource("SecondaryBtn"),
+                Padding = new Thickness(7, 2, 7, 2),
+                FontSize = 11,
+                Margin = new Thickness(4, 0, 0, 0),
+                IsEnabled = idx < startupList.Count - 1
+            };
+            downBtn.Click += (_, _) =>
+            {
+                _owner.MoveStartupCommand(idx, +1);
+                RefreshPluginsList();
+                SaveStatusText.Text = $"🔽 已下移启动顺序：{cmdDisplay} → #{idx + 2}";
+            };
+            DockPanel.SetDock(downBtn, Dock.Right);
+
+            var upBtn = new System.Windows.Controls.Button
+            {
+                Content = "↑",
+                ToolTip = "上移一位",
+                Style = (Style)FindResource("SecondaryBtn"),
+                Padding = new Thickness(7, 2, 7, 2),
+                FontSize = 11,
+                Margin = new Thickness(6, 0, 0, 0),
+                IsEnabled = idx > 0
+            };
+            upBtn.Click += (_, _) =>
+            {
+                _owner.MoveStartupCommand(idx, -1);
+                RefreshPluginsList();
+                SaveStatusText.Text = $"🔼 已上移启动顺序：{cmdDisplay} → #{idx}";
+            };
+            DockPanel.SetDock(upBtn, Dock.Right);
+
+            var badge = new Border
+            {
+                Background = (System.Windows.Media.Brush)FindResource("Accent"),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = $"#{idx + 1}",
+                    FontSize = 11,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = System.Windows.Media.Brushes.White
+                }
+            };
+            DockPanel.SetDock(badge, Dock.Left);
+
+            var textPanel = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            textPanel.Children.Add(new TextBlock
+            {
+                Text = cmdDisplay,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = (System.Windows.Media.Brush)FindResource("TextPrimary")
+            });
+            textPanel.Children.Add(new TextBlock
+            {
+                Text = isDisabled ? $"  ·  {pluginName}（插件已禁用/未找到）" : $"  ·  {pluginName}",
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (System.Windows.Media.Brush)FindResource("TextMuted")
+            });
+
+            row.Children.Add(delBtn);
+            row.Children.Add(downBtn);
+            row.Children.Add(upBtn);
+            row.Children.Add(badge);
+            row.Children.Add(textPanel);
+            rowBorder.Child = row;
+            StartupSequencePanel.Children.Add(rowBorder);
+        }
+    }
+
+    private void RunStartupSequence_Click(object sender, RoutedEventArgs e)
+    {
+        var seq = _owner.GetEffectiveStartupCommands();
+        if (seq.Count == 0)
+        {
+            SaveStatusText.Text = "⚠️ 启动队列为空，请先勾选需要启动调用的命令";
+            return;
+        }
+        _owner.RunStartupSequenceNow();
+        SaveStatusText.Text = $"🚀 正在按序执行 {seq.Count} 条启动命令...";
     }
 
     private void HotReloadPlugins_Click(object sender, RoutedEventArgs e)
@@ -1084,11 +1541,30 @@ public partial class SettingsWindow : Window
             }
         };
 
-        var conv = new System.Windows.Media.BrushConverter();
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var animDur = TimeSpan.FromMilliseconds(320);
         foreach (var kv in palette)
         {
-            if (conv.ConvertFromString(kv.Value) is System.Windows.Media.SolidColorBrush brush)
-                Resources[kv.Key] = brush;
+            var targetColor = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(kv.Value);
+            if (save && Resources[kv.Key] is System.Windows.Media.SolidColorBrush existing)
+            {
+                var startColor = existing.Color;
+                var animBrush = new System.Windows.Media.SolidColorBrush(startColor);
+                Resources[kv.Key] = animBrush;
+                try
+                {
+                    animBrush.BeginAnimation(System.Windows.Media.SolidColorBrush.ColorProperty,
+                        new ColorAnimation(startColor, targetColor, animDur) { EasingFunction = ease });
+                }
+                catch
+                {
+                    Resources[kv.Key] = new System.Windows.Media.SolidColorBrush(targetColor);
+                }
+            }
+            else
+            {
+                Resources[kv.Key] = new System.Windows.Media.SolidColorBrush(targetColor);
+            }
         }
 
         // Sync both controls without re-triggering
